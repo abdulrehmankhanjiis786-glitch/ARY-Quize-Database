@@ -9,7 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=Great+Vibes&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="theme-premium.css">
-<meta name="theme-color" content="#0A2A7A">
+<meta name="theme-color" content="#070F24">
 <link id="faviconLink" rel="icon" href="">
 </head>
 <body>
@@ -488,6 +488,7 @@
       <a href="#" data-nav="student-results" data-icon="chart">Results</a>
       <a href="#" data-nav="student-history" data-icon="clock">Quiz History</a>
       <a href="#" data-nav="student-leaderboard" data-icon="trophy">Leaderboard</a>
+      <a href="#" data-nav="student-growth" data-icon="chart">My Growth</a>
       <a href="#" data-nav="student-notifications" data-icon="bell">Notifications <span id="studentNotifDot" class="nav-dot hidden"></span></a>
       <a href="#" data-nav="student-certificates" data-icon="award">Certificates</a>
       <a href="#" data-nav="student-gallery" data-icon="grid">Gallery</a>
@@ -527,6 +528,7 @@
           </div>
         </div>
         <div class="stat-grid" id="studentStatGrid"></div>
+        <div class="charts-grid" id="studentChartsWrap"></div>
         <div class="panel">
           <div class="panel-head"><h3>🏆 Top 3 Overall Performers</h3></div>
           <p class="field-hint" id="topPerformersNote">Ranked by average score across every published quiz — only students who've completed all of them qualify.</p>
@@ -631,6 +633,14 @@
         </div>
         <p class="section-sub">Ranked by score — ties are broken by whoever finished faster.</p>
         <div id="studentLeaderboardList"></div>
+      </section>
+
+      <!-- My Growth: semester, consistency, personal question bank -->
+      <section id="studentSectionGrowth" class="content-section hidden">
+        <h2>My Growth</h2>
+        <p class="section-sub">Your semester, monthly consistency and Personal Question Bank.</p>
+        <div class="fx-tabs" id="growthTabs"><button class="is-active" data-tab="semester">Semester</button><button data-tab="consistency">Consistency</button><button data-tab="pqb">Question Bank</button></div>
+        <div id="growthBody"></div>
       </section>
 
       <!-- Notifications -->
@@ -740,6 +750,7 @@
         <a href="#" data-nav="admin-results" data-perm="results">Results</a>
         <a href="#" data-nav="admin-leaderboard" data-perm="results">Leaderboard</a>
         <a href="#" data-nav="admin-analytics" data-perm="analytics">Analytics</a>
+        <a href="#" data-nav="admin-growth" data-perm="students">Semesters &amp; Consistency</a>
       </div>
 
       <div class="sidebar-nav-group">
@@ -786,6 +797,7 @@
       <section id="adminSectionDashboard" class="content-section">
         <h2>Overview</h2>
         <div class="stat-grid" id="adminStatGrid"></div>
+        <div class="charts-grid" id="adminChartsWrap"></div>
         <div class="panel">
           <div class="panel-head"><h3>🏆 Top 3 Overall Performers</h3></div>
           <p class="field-hint">Ranked by average score across every published quiz — only students who've completed all of them qualify.</p>
@@ -880,6 +892,12 @@
       </section>
 
       <!-- Analytics -->
+      <section id="adminSectionGrowth" class="content-section hidden">
+        <h2>Semesters &amp; Consistency</h2>
+        <div class="fx-tabs" id="adminGrowthTabs"><button class="is-active" data-tab="requests">Semester requests</button><button data-tab="consistency">Monthly consistency</button><button data-tab="assign">Assign semester</button></div>
+        <div id="adminGrowthBody"></div>
+      </section>
+
       <section id="adminSectionAnalytics" class="content-section hidden">
         <h2>Analytics</h2>
         <div class="content-grid-2">
@@ -1950,7 +1968,10 @@
 <script src="firebase-certificates.js"></script>
 <script src="firebase-email.js"></script>
 <script src="firebase-content.js"></script>
+<script src="firebase-features.js"></script>
 
+<script src="charts.js"></script>
 <script src="script.js"></script>
+<script src="features.js"></script>
 </body>
 </html>

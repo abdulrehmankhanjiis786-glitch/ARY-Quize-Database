@@ -4,8 +4,9 @@
 1. **MCQ options A–E** — every question has options A–D (required) + E (optional). Old 4-option quizzes work unchanged.
    Bulk import: `Question | A | B | C | D | Correct | Explanation` (4 options) or
    `Question | A | B | C | D | E | Correct | Explanation` (5 options).
-2. **Premium UI** — new `theme-premium.css` (loaded after `style.css`): navy sidebar, royal-blue banners, white cards, 3D metallic gold headings.
-   To revert the look, delete the one `<link ... theme-premium.css>` line in `index.html`.
+2. **Dark navy UI** — `theme-premium.css` (loaded after `style.css`): dark navy background, navy sidebar, blue accents, headings in normal text colour (no gold). Certificates and PDF reports stay white for printing.
+   To go back to the old look, delete the one `<link ... theme-premium.css>` line in `index.html`.
+2b. **Charts from real data** — new `charts.js` (no libraries, no cost). Student dashboard: average gauge, score trend, subject-wise bars, answer breakdown, weak subjects. Admin dashboard: class average, attempts per day, score trend, score distribution, student status, most attempted quizzes, subject averages, top students. Data comes from your existing `results`, `students` and `quizzes` records. Charts need the Subject field on results (set when a quiz has a subject); otherwise they group under 'General'.
 3. **Password security** — passwords are no longer stored as plain text. New/changed passwords are saved as PBKDF2-SHA256 hash + salt.
    Existing users are migrated automatically on their NEXT successful login (nobody has to reset anything). Hashes are never sent to the admin screens.
 4. **Hosting hardening** — `vercel.json` (security headers), `.vercelignore` (stops publishing `Code.gs`, docs, backup tools).
@@ -35,3 +36,29 @@
 
 ## Not done in this release (by your instruction or pending)
 Email automation, weekly Top 10, semester approval flow, question-bank/consistency features, server-side API, rules lockdown.
+
+## v3 additions — Semesters, Consistency, Question Bank, Leaderboards (all zero-cost, no email)
+New files: `firebase-features.js` (logic), `features.js` (screens). New menu items: **My Growth** (student) and **Semesters & Consistency** (admin).
+
+**Semester management**
+- Student: My Growth -> Semester -> "Request Next Semester". Admin: Semesters & Consistency -> Semester requests -> Approve/Reject (optional note).
+- On approval the student's `Semester` is updated, an in-app notification is sent, and the student sees the celebration screen (confetti, sparkles, applause, deep voice announcement, Mute + Continue buttons) the next time they open their dashboard. Old quizzes/results are untouched.
+- Admin can also assign a semester directly ("Assign semester" tab). **Tag your quizzes with a Semester** (existing quiz field) so consistency can match quizzes to students. Untagged quizzes count for everyone.
+- Voice/applause use the browser's built-in speech and Web Audio (free). The exact voice depends on the device; some browsers need one tap on the screen before sound plays.
+
+**Monthly consistency** = quizzes attempted / eligible quizzes x 100, per month (not days/streaks). A quiz is eligible for a month when it was *created* in that month, is *Published* (draft/archived excluded), matches the student's semester, and is not expired. An expired quiz is excluded unless the student attempted it. Admin sets the minimum % and sees every student's monthly figure.
+
+**Personal Question Bank** (unlocked when the student meets the admin's target this month or last month; admin can also switch "Open to all"): wrong/skipped questions are collected automatically from results, can be retried (answered correctly = mastered and removed), weak-topic practice (lowest-scoring subjects), monthly improvement test, improvement chart.
+
+**Leaderboards**: Leaderboard page now has By quiz / This week (Mon-Sun) / This month / My semester / Overall, ranked by average %, then total marks, then number of quizzes. Students can hide their name from others.
+
+New database nodes (additive only): `semesterRequests`, `settings/consistency`, `personalBank/{studentId}`, plus optional fields `Semester` and `HideName` on students.
+
+### Test checklist after deploying
+1. Student -> My Growth -> request next semester. Admin -> approve. Student opens Dashboard -> celebration appears.
+2. Admin -> Monthly consistency: lower the % or tick "Open to all" -> student Question Bank unlocks.
+3. Take a quiz and answer some wrongly -> Question Bank shows them -> retry one correctly.
+4. Leaderboard tabs show weekly/monthly ranks.
+
+### Still NOT built
+Emails (by your choice), server-side scoring + rules lockdown, Question of the Day, maintenance mode, certificate/QR upgrades, backup/restore screen, activity logs, tab-switch warnings.

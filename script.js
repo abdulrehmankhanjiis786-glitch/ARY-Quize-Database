@@ -383,10 +383,11 @@ async function navigate(name) {
       'student-history': 'studentSectionHistory', 'student-leaderboard': 'studentSectionLeaderboard',
       'student-notifications': 'studentSectionNotifications', 'student-certificates': 'studentSectionCertificates',
       'student-gallery': 'studentSectionGallery', 'student-faqs': 'studentSectionFaqs',
-      'student-profile': 'studentSectionProfile', 'student-contact': 'studentSectionContact'
+      'student-profile': 'studentSectionProfile', 'student-contact': 'studentSectionContact', 'student-growth': 'studentSectionGrowth'
     };
     document.getElementById(map[name]).classList.remove('hidden');
     if (name === 'student-dashboard') loadStudentDashboard();
+    if (name === 'student-growth') loadStudentGrowth();
     if (name === 'student-quizzes') loadStudentQuizzes();
     if (name === 'student-results') loadStudentResults();
     if (name === 'student-history') loadStudentHistory();
@@ -422,10 +423,11 @@ async function navigate(name) {
       'admin-performance': 'adminSectionPerformance', 'admin-contacts': 'adminSectionContacts',
       'admin-gallery': 'adminSectionGallery', 'admin-advertisements': 'adminSectionAdvertisements',
       'admin-faqs': 'adminSectionFaqs', 'admin-branding': 'adminSectionBranding',
-      'admin-management': 'adminSectionAdmins', 'admin-profile': 'adminSectionProfile'
+      'admin-management': 'adminSectionAdmins', 'admin-profile': 'adminSectionProfile', 'admin-growth': 'adminSectionGrowth'
     };
     document.getElementById(map[name]).classList.remove('hidden');
     if (name === 'admin-dashboard') loadAdminDashboard();
+    if (name === 'admin-growth') loadAdminGrowth();
     if (name === 'admin-email') updateEmailAudienceCount();
     if (name === 'admin-students') loadAdminStudents();
     if (name === 'admin-quizzes') loadAdminQuizzes();
@@ -867,6 +869,8 @@ async function loadStudentDashboard() {
     : anns.map(a => `<div class="announcement-item"><h4>${escapeHtml(a.Title)}</h4><p>${escapeHtml(a.Message)}</p><time>${escapeHtml(a.Date)}</time></div>`).join('');
 
   loadTopPerformers(s.studentId);
+  if (typeof renderStudentCharts === 'function') renderStudentCharts(s.studentId);
+  if (typeof fxCheckCelebration === 'function') fxCheckCelebration();
 }
 
 async function loadTopPerformers(studentId, listElId = 'topPerformersList') {
@@ -1591,6 +1595,7 @@ async function loadAdminDashboard() {
       </tbody></table>`;
 
   loadTopPerformers(null, 'adminTopPerformersList');
+  if (typeof renderAdminCharts === 'function') renderAdminCharts(students, quizzes, results);
 }
 
 /* ============================================================================
