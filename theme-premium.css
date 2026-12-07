@@ -1,0 +1,124 @@
+/* ==========================================================================
+   ARY QUIZ BANK — PREMIUM BLUE/WHITE THEME + 3D METALLIC GOLD HEADINGS
+   Loaded AFTER style.css. It only overrides design tokens and visual styling;
+   no markup, IDs or JavaScript hooks are changed, so every feature keeps working.
+   ========================================================================== */
+:root{
+  --color-primary:#1D4ED8;
+  --color-primary-hover:#1E40AF;
+  --color-primary-active:#1E3A8A;
+  --color-primary-light:#DBEAFE;
+  --color-primary-50:#EFF6FF;
+  --color-bg:#EEF4FF;
+  --color-surface:#FFFFFF;
+  --color-border:#DCE6F8;
+  --color-border-strong:#BFD0EE;
+  --color-text:#0F2557;
+  --color-text-muted:#475A85;
+  --color-ink:#0B1B4A;
+  --radius-md:16px;
+  --radius-lg:22px;
+  --shadow-card:0 1px 2px rgba(15,37,87,.05), 0 8px 24px rgba(29,78,216,.08);
+  --navy-grad:linear-gradient(180deg,#071A52 0%,#0A2A7A 55%,#04133A 100%);
+  --blue-grad:linear-gradient(135deg,#0B2A8F 0%,#1D4ED8 55%,#2F6BFF 100%);
+  /* metallic gold foil: bright top edge, dark horizon band, warm lower reflection */
+  --gold-foil:linear-gradient(180deg,#FFF6C4 0%,#F8DC6B 18%,#E2AE2A 40%,#8F5E05 50%,#C98F14 58%,#F1CB55 78%,#FFF1A8 100%);
+}
+body{ background:linear-gradient(180deg,#F4F8FF 0%,#EAF1FF 100%) fixed; }
+
+/* ---------- 3D metallic gold headings (text only, never backgrounds) ---------- */
+h1,
+.app-topbar h2,
+.welcome-banner h2,
+.panel-head h3,
+.section-head-row h2,
+.section-head-row h1,
+.app-section h2,
+.content-section > h2,
+.content-section h2,
+.modal h2,
+.gold-3d{
+  background-image:var(--gold-foil);
+  -webkit-background-clip:text; background-clip:text;
+  -webkit-text-fill-color:transparent; color:transparent;
+  /* stacked drop-shadows build the embossed "thickness" and engraved depth */
+  filter:
+    drop-shadow(0 1px 0 #6E4A00)
+    drop-shadow(0 2px 0 #5A3C00)
+    drop-shadow(0 3px 2px rgba(40,22,0,.35))
+    drop-shadow(0 0 1px rgba(255,236,150,.55));
+  letter-spacing:.2px;
+}
+/* Sub-headings inside cards: same foil, lighter depth so they stay readable */
+.panel-head h3,
+.content-section h3{
+  background-image:var(--gold-foil);
+  -webkit-background-clip:text; background-clip:text;
+  -webkit-text-fill-color:transparent; color:transparent;
+  filter:drop-shadow(0 1px 0 #6E4A00) drop-shadow(0 1.5px 1px rgba(40,22,0,.3));
+}
+/* Light reflection sweep on the main page headings only (keeps scrolling smooth) */
+h1,.welcome-banner h2,.app-topbar h2{
+  background-image:
+    linear-gradient(105deg,transparent 38%,rgba(255,255,255,.95) 50%,transparent 62%),
+    var(--gold-foil);
+  background-size:260% 100%,100% 100%;
+  background-repeat:no-repeat;
+  background-position:140% 0,0 0;
+  animation:goldShine 7s ease-in-out infinite;
+}
+@keyframes goldShine{ 0%,55%{ background-position:140% 0,0 0; } 100%{ background-position:-60% 0,0 0; } }
+@media (prefers-reduced-motion:reduce){ h1,.welcome-banner h2,.app-topbar h2{ animation:none; } }
+.hero h1 span{ -webkit-text-fill-color:transparent; color:transparent; }
+
+/* ---------- Sidebar: dark navy, royal-blue active pill ---------- */
+.sidebar{ background:var(--navy-grad); border-right:1px solid #0E2A73; box-shadow:4px 0 24px rgba(4,19,58,.25); }
+.sidebar .brand-text,.sidebar .sidebar-user-name,.sidebar-brand{ color:#fff; }
+.sidebar .sidebar-user-sub{ color:#9DB4E8; }
+.sidebar .sidebar-user{ border-bottom-color:rgba(255,255,255,.12); }
+.sidebar .sidebar-nav a{ color:#C9D8FA; border-radius:12px; transition:background .18s,color .18s,transform .18s; }
+.sidebar .sidebar-nav a:hover{ background:rgba(255,255,255,.09); color:#fff; transform:translateX(2px); }
+.sidebar .sidebar-nav a.is-active{
+  background:linear-gradient(135deg,#1E5BFF 0%,#2F7BFF 100%); color:#fff;
+  box-shadow:0 6px 16px rgba(30,91,255,.45), inset 0 1px 0 rgba(255,255,255,.25);
+}
+.sidebar .sidebar-nav a.is-active::before{ background:#F4C94A; }
+.sidebar .sidebar-logout{ border-color:rgba(255,255,255,.18); color:#C9D8FA; }
+.sidebar .sidebar-logout:hover{ color:#FCA5A5; border-color:#FCA5A5; }
+
+/* ---------- Top bar, cards, banners ---------- */
+.app-topbar{ background:rgba(255,255,255,.88); backdrop-filter:blur(10px); border-bottom:1px solid var(--color-border); box-shadow:0 2px 12px rgba(29,78,216,.06); }
+.panel,.stat-card{ background:#fff; border:1px solid var(--color-border); border-radius:var(--radius-lg); box-shadow:var(--shadow-card); }
+.stat-card{ transition:transform .2s var(--ease), box-shadow .2s var(--ease); }
+.stat-card:hover{ transform:translateY(-3px); box-shadow:0 14px 30px rgba(29,78,216,.16); }
+.welcome-banner{
+  background:var(--blue-grad); color:#fff; border:0; border-radius:var(--radius-lg);
+  box-shadow:0 14px 34px rgba(29,78,216,.32), inset 0 1px 0 rgba(255,255,255,.18);
+  position:relative; overflow:hidden;
+}
+.welcome-banner::after{ content:""; position:absolute; right:-60px; top:-60px; width:260px; height:260px; border-radius:50%;
+  background:radial-gradient(circle,rgba(255,255,255,.22),transparent 65%); pointer-events:none; }
+.welcome-banner .section-sub,.welcome-banner p{ color:#E3ECFF; }
+
+/* ---------- Buttons ---------- */
+.btn-primary{ background:linear-gradient(135deg,#1D4ED8,#2F6BFF); border-color:transparent; color:#fff;
+  box-shadow:0 8px 18px rgba(29,78,216,.32); border-radius:12px; }
+.btn-primary:hover{ background:linear-gradient(135deg,#1E40AF,#2563EB); }
+
+/* ---------- Inputs & tables ---------- */
+input,select,textarea{ border-radius:12px; border-color:var(--color-border-strong); }
+input:focus,select:focus,textarea:focus{ outline:none; border-color:#2F6BFF; box-shadow:0 0 0 3px rgba(47,107,255,.18); }
+table thead th{ background:#EFF5FF; color:#1E3A8A; }
+
+/* ---------- Quiz taking: 5-option friendly, clearer states ---------- */
+.attempt-option{ border-radius:14px; border:1.5px solid var(--color-border-strong); background:#fff; transition:all .15s; }
+.attempt-option:hover{ border-color:#2F6BFF; background:#F3F8FF; transform:translateX(3px); }
+.attempt-option.is-selected{ border-color:#1D4ED8; background:linear-gradient(135deg,#E8F0FF,#F5F9FF); box-shadow:0 4px 14px rgba(29,78,216,.18); }
+.attempt-option .opt-letter{ background:var(--blue-grad); color:#fff; }
+.qe-options-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px; }
+
+/* ---------- Mobile ---------- */
+@media (max-width:860px){
+  .welcome-banner{ padding:18px; }
+  h1{ font-size:1.7rem; }
+}

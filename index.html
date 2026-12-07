@@ -8,6 +8,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=Great+Vibes&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="theme-premium.css">
+<meta name="theme-color" content="#0A2A7A">
 <link id="faviconLink" rel="icon" href="">
 </head>
 <body>
@@ -1853,7 +1855,7 @@
       <details class="bulk-import">
         <summary>Paste / bulk-upload questions instead of typing them one by one</summary>
         <p class="field-hint">One question per line, fields separated by <code>|</code>:<br>
-          <code>Question text | Option A | Option B | Option C | Option D | CorrectLetter | Explanation (optional)</code></p>
+          <code>Question | Option A | Option B | Option C | Option D | [Option E — optional] | CorrectLetter (A–E) | Explanation (optional)</code></p>
         <textarea id="qeBulkText" rows="5" placeholder="What is hemoglobin? | A protein | A vitamin | A hormone | A mineral | A | Hemoglobin is the iron-containing protein in red blood cells that carries oxygen."></textarea>
         <button type="button" class="btn btn-outline btn-sm" id="qeBulkImportBtn">Add These Rows</button>
       </details>

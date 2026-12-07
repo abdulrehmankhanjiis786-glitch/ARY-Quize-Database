@@ -119,11 +119,15 @@ function fbValidateQuestionRows(questions) {
   if (!Array.isArray(questions) || questions.length === 0) return { ok: false, message: 'Add at least one question.' };
   for (let i = 0; i < questions.length; i++) {
     const q = questions[i];
-    if (isEmpty(q.question) || isEmpty(q.optionA) || isEmpty(q.optionB) || isEmpty(q.optionC) || isEmpty(q.optionD) || isEmpty(q.correctAnswer)) {
-      return { ok: false, message: 'Question ' + (i + 1) + ' is missing a field (question text, all 4 options, or the correct answer).' };
+    var corr = String(q.correctAnswer || '').toUpperCase();
+    if (isEmpty(q.question) || isEmpty(q.optionA) || isEmpty(q.optionB) || isEmpty(q.optionC) || isEmpty(q.optionD) || isEmpty(corr)) {
+      return { ok: false, message: 'Question ' + (i + 1) + ' is missing a field (question text, options A-D, or the correct answer). Option E is optional.' };
     }
-    if (['A', 'B', 'C', 'D'].indexOf(String(q.correctAnswer).toUpperCase()) === -1) {
-      return { ok: false, message: 'Question ' + (i + 1) + ': correct answer must be A, B, C, or D.' };
+    if (OPTION_KEYS.indexOf(corr) === -1) {
+      return { ok: false, message: 'Question ' + (i + 1) + ': correct answer must be A, B, C, D, or E.' };
+    }
+    if (corr === 'E' && isEmpty(q.optionE)) {
+      return { ok: false, message: 'Question ' + (i + 1) + ': correct answer is E but Option E is empty.' };
     }
   }
   return { ok: true };
@@ -142,7 +146,7 @@ async function fbCreateQuiz(p) {
   if (!validation.ok) return jsonResponse(false, validation.message);
 
   const rows = questions.map(function (q) {
-    return { Question: q.question, OptionA: q.optionA, OptionB: q.optionB, OptionC: q.optionC, OptionD: q.optionD, CorrectAnswer: String(q.correctAnswer).toUpperCase(), Explanation: q.explanation || '' };
+    return { Question: q.question, OptionA: q.optionA, OptionB: q.optionB, OptionC: q.optionC, OptionD: q.optionD, OptionE: q.optionE || '', CorrectAnswer: String(q.correctAnswer).toUpperCase(), Explanation: q.explanation || '' };
   });
 
   await db.ref('quizzes/' + p.quizName).set({ name: p.quizName, questions: rows });
@@ -205,7 +209,7 @@ async function fbGetQuizQuestionsAdmin(p) {
   const raw = qSnap.val();
   if (!raw) return jsonResponse(false, 'Quiz tab not found.');
   const questions = raw.map(function (q) {
-    return { question: q.Question, optionA: q.OptionA, optionB: q.OptionB, optionC: q.OptionC, optionD: q.OptionD, correctAnswer: q.CorrectAnswer, explanation: q.Explanation || '' };
+    return { question: q.Question, optionA: q.OptionA, optionB: q.OptionB, optionC: q.OptionC, optionD: q.OptionD, optionE: q.OptionE || '', correctAnswer: q.CorrectAnswer, explanation: q.Explanation || '' };
   });
   return jsonResponse(true, 'OK', { quizName: p.quizName, questions: questions });
 }
@@ -223,7 +227,7 @@ async function fbUpdateQuizQuestions(p) {
   if (!validation.ok) return jsonResponse(false, validation.message);
 
   const rows = questions.map(function (q) {
-    return { Question: q.question, OptionA: q.optionA, OptionB: q.optionB, OptionC: q.optionC, OptionD: q.optionD, CorrectAnswer: String(q.correctAnswer).toUpperCase(), Explanation: q.explanation || '' };
+    return { Question: q.question, OptionA: q.optionA, OptionB: q.optionB, OptionC: q.optionC, OptionD: q.optionD, OptionE: q.optionE || '', CorrectAnswer: String(q.correctAnswer).toUpperCase(), Explanation: q.explanation || '' };
   });
   await db.ref('quizzes/' + p.quizName + '/questions').set(rows);
 
@@ -450,7 +454,7 @@ async function fbGetStudentPerformance(p) {
   });
   const avgPct = results.length > 0 ? Math.round((totalPct / results.length) * 100) / 100 : 0;
 
-  const profile = Object.assign({}, studentRow); delete profile.Password;
+  const profile = Object.assign({}, studentRow); delete profile.Password; delete profile.PasswordHash; delete profile.PasswordSalt; delete profile.PasswordAlgo;
   return jsonResponse(true, 'OK', {
     profile: profile, attempts: results.length, averagePercentage: avgPct,
     bestResult: best, worstResult: worst, results: results
@@ -581,7 +585,7 @@ function fbAdminId(r) { return r['Admin ID'] || r.AdminID; }
 async function fbGetAdmins(p) {
   const auth = await fbRequireSuperAdmin(p); if (!auth.ok) return auth.response;
   const rows = await fbGetAll('admins');
-  const out = rows.map(function (r) { const c = Object.assign({}, r); delete c.Password; return c; });
+  const out = rows.map(function (r) { const c = Object.assign({}, r); delete c.Password; delete c.PasswordHash; delete c.PasswordSalt; delete c.PasswordAlgo; return c; });
   return jsonResponse(true, 'OK', { admins: out });
 }
 
@@ -596,7 +600,7 @@ async function fbCreateAdmin(p) {
   }
   const id = fbGenerateId('ADM');
   const permissions = Array.isArray(p.permissions) ? p.permissions.join(',') : (p.permissions || '');
-  await db.ref('admins/' + id).set({ AdminID: id, Name: p.name, Email: p.email, Password: p.password, Role: p.role || 'Admin', Status: 'Pending', Photo: p.photo || '', Permissions: permissions });
+  await db.ref('admins/' + id).set({ AdminID: id, Name: p.name, Email: p.email, ...(await pwMakeFields(p.password)), Role: p.role || 'Admin', Status: 'Pending', Photo: p.photo || '', Permissions: permissions });
   return jsonResponse(true, 'Admin created. It is Pending until approved.', { adminId: id });
 }
 
@@ -650,7 +654,7 @@ async function fbUpdateAdminProfile(p) {
   const updates = {};
   if (!isEmpty(p.name)) updates.Name = p.name;
   if (!isEmpty(p.photo)) updates.Photo = p.photo;
-  if (!isEmpty(p.newPassword)) updates.Password = p.newPassword;
+  if (!isEmpty(p.newPassword)) Object.assign(updates, await pwMakeFields(p.newPassword));
   await ref.update(updates);
   return jsonResponse(true, 'Profile updated.');
 }

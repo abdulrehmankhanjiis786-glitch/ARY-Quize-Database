@@ -73,6 +73,53 @@ var STUDENT_STATUS = { PENDING: 'Pending', APPROVED: 'Approved', REJECTED: 'Reje
 /* ---------------------------------------------------------------------------
    STUDENT AUTH + PROFILE
 --------------------------------------------------------------------------- */
+/* ---------------------------------------------------------------------------
+   PASSWORD SECURITY (PBKDF2-SHA256 via WebCrypto, zero cost)
+   - New/changed passwords are stored as PasswordHash + PasswordSalt (never plain text).
+   - Existing accounts keep working: on their next successful login the old plain
+     "Password" value is verified once, replaced with a hash, and deleted.
+--------------------------------------------------------------------------- */
+var OPTION_KEYS = ['A', 'B', 'C', 'D', 'E'];
+var PW_ITERATIONS = 120000;
+var PW_ALGO = 'pbkdf2-sha256-120k';
+var _pwCache = {};
+function pwToHex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+function pwFromHex(hex) { var a = new Uint8Array(hex.length / 2); for (var i = 0; i < a.length; i++) a[i] = parseInt(hex.substr(i * 2, 2), 16); return a; }
+async function pwDerive(password, saltHex) {
+  var key = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(password)), 'PBKDF2', false, ['deriveBits']);
+  var bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: pwFromHex(saltHex), iterations: PW_ITERATIONS, hash: 'SHA-256' }, key, 256);
+  return pwToHex(bits);
+}
+async function pwMakeFields(password) {
+  var salt = pwToHex(crypto.getRandomValues(new Uint8Array(16)));
+  _pwCache = {};
+  // Password: null removes the old plain-text field from the database.
+  return { PasswordHash: await pwDerive(password, salt), PasswordSalt: salt, PasswordAlgo: PW_ALGO, Password: null };
+}
+async function pwVerify(rec, password) {
+  if (rec.PasswordHash && rec.PasswordSalt) {
+    var h = await pwDerive(password, rec.PasswordSalt);
+    var diff = h.length ^ String(rec.PasswordHash).length;
+    for (var i = 0; i < h.length; i++) diff |= h.charCodeAt(i) ^ String(rec.PasswordHash).charCodeAt(i);
+    return { ok: diff === 0, legacy: false };
+  }
+  var ok = rec.Password !== undefined && rec.Password !== null && String(rec.Password) === String(password);
+  return { ok: ok, legacy: ok };
+}
+async function pwUpgrade(collection, id, password) {
+  try { if (id) await db.ref(collection + '/' + id).update(await pwMakeFields(password)); } catch (e) { /* non-fatal: retried next login */ }
+}
+// Admin calls re-send credentials on every request, so cache a successful check for 10 minutes.
+async function pwVerifyAdminCached(rec, password) {
+  var key = String(rec.Email).toLowerCase() + '\u0000' + password;
+  if (_pwCache[key] && _pwCache[key] > Date.now()) return true;
+  var v = await pwVerify(rec, password);
+  if (!v.ok) return false;
+  if (v.legacy) await pwUpgrade('admins', rec['Admin ID'] || rec.AdminID, password);
+  _pwCache[key] = Date.now() + 10 * 60 * 1000;
+  return true;
+}
+
 async function fbRegisterStudent(p) {
   var missing = validateRequired(p, ['name', 'email', 'password']);
   if (missing.length) return jsonResponse(false, 'Missing fields: ' + missing.join(', '));
@@ -87,7 +134,7 @@ async function fbRegisterStudent(p) {
     StudentID: studentId,
     Name: p.name,
     Email: p.email,
-    Password: p.password,
+    ...(await pwMakeFields(p.password)),
     Class: p['class'] || '',
     Photo: p.photo || '',
     Status: STUDENT_STATUS.PENDING,
@@ -103,7 +150,9 @@ async function fbStudentLogin(p) {
   const rows = await fbGetAll('students');
   for (const r of rows) {
     if (String(r.Email).toLowerCase() === String(p.email).toLowerCase()) {
-      if (String(r.Password) !== String(p.password)) return jsonResponse(false, 'Incorrect password.');
+      const pv = await pwVerify(r, p.password);
+      if (!pv.ok) return jsonResponse(false, 'Incorrect password.');
+      if (pv.legacy) await pwUpgrade('students', r.StudentID, p.password);
       if (r.Status !== STUDENT_STATUS.APPROVED) return jsonResponse(false, 'Your account status is "' + r.Status + '". Only approved students can log in.');
       return jsonResponse(true, 'Login successful.', { studentId: r.StudentID, name: r.Name, email: r.Email, className: r.Class, photo: r.Photo, status: r.Status });
     }
@@ -239,7 +288,7 @@ async function fbCompletePasswordReset(p) {
   if (!rec || !rec.verified || Date.now() > rec.expiresAt) return jsonResponse(false, 'This session is invalid or has expired. Please start over.');
 
   const collection = rec.role === 'admin' ? 'admins' : 'students';
-  await db.ref(collection + '/' + rec.userId).update({ Password: p.newPassword });
+  await db.ref(collection + '/' + rec.userId).update(await pwMakeFields(p.newPassword));
   await ref.remove();
   return jsonResponse(true, 'Password updated. You can now log in with your new password.');
 }
@@ -264,7 +313,7 @@ async function fbUpdateStudentProfile(p) {
   if (!isEmpty(p.name)) updates.Name = p.name;
   if (!isEmpty(p['class'])) updates.Class = p['class'];
   if (!isEmpty(p.photo)) updates.Photo = p.photo;
-  if (!isEmpty(p.password)) updates.Password = p.password;
+  if (!isEmpty(p.password)) Object.assign(updates, await pwMakeFields(p.password));
   await ref.update(updates);
   return jsonResponse(true, 'Profile updated.');
 }
@@ -354,13 +403,14 @@ async function fbGetQuizQuestions(p) {
     // "originalKey" is which real option now sits in that slot — this is what
     // actually gets submitted/scored, so content can shuffle freely between
     // slots while the on-screen A/B/C/D sequence never changes.
-    const base = [{ key: 'A', text: q.OptionA }, { key: 'B', text: q.OptionB }, { key: 'C', text: q.OptionC }, { key: 'D', text: q.OptionD }];
+    const present = OPTION_KEYS.filter(function (k) { return !isEmpty(q['Option' + k]); });
+    const base = present.map(function (k, i) { return { key: OPTION_KEYS[i], origKey: k, text: q['Option' + k] }; });
     let options;
     if (randomizeO) {
-      const shuffled = shuffleArray(base.map(function (o) { return { originalKey: o.key, text: o.text }; }));
+      const shuffled = shuffleArray(base.map(function (o) { return { originalKey: o.origKey, text: o.text }; }));
       options = base.map(function (o, i) { return { key: o.key, text: shuffled[i].text, originalKey: shuffled[i].originalKey }; });
     } else {
-      options = base.map(function (o) { return { key: o.key, text: o.text, originalKey: o.key }; });
+      options = base.map(function (o) { return { key: o.key, text: o.text, originalKey: o.origKey }; });
     }
     return { questionIndex: idx, question: q.Question, options: options };
   });
@@ -408,7 +458,7 @@ async function fbSubmitQuiz(p) {
     else if (given === correct) { status = 'Correct'; correctCount++; }
     else { status = 'Incorrect'; wrongCount++; }
     return {
-      questionIndex: idx, question: q.Question, optionA: q.OptionA, optionB: q.OptionB, optionC: q.OptionC, optionD: q.OptionD,
+      questionIndex: idx, question: q.Question, optionA: q.OptionA, optionB: q.OptionB, optionC: q.OptionC, optionD: q.OptionD, optionE: q.OptionE || '',
       correctAnswer: correct, selected: given, status: status, explanation: q.Explanation || ''
     };
   });
@@ -478,7 +528,9 @@ async function fbAdminLogin(p) {
   const rows = await fbGetAll('admins');
   for (const r of rows) {
     if (String(r.Email).toLowerCase() === String(p.email).toLowerCase()) {
-      if (String(r.Password) !== String(p.password)) return jsonResponse(false, 'Incorrect password.');
+      const pv = await pwVerify(r, p.password);
+      if (!pv.ok) return jsonResponse(false, 'Incorrect password.');
+      if (pv.legacy) await pwUpgrade('admins', r['Admin ID'] || r.AdminID, p.password);
       const status = String(r.Status || '').toLowerCase();
       if (status === 'inactive') return jsonResponse(false, 'This admin account is inactive.');
       if (status === 'pending') return jsonResponse(false, 'This admin account is awaiting Super Admin approval.');
@@ -493,7 +545,7 @@ async function fbRequireAdmin(p) {
   if (isEmpty(p.adminEmail) || isEmpty(p.adminPassword)) return { ok: false, response: jsonResponse(false, 'Admin credentials required.') };
   const rows = await fbGetAll('admins');
   for (const r of rows) {
-    if (String(r.Email).toLowerCase() === String(p.adminEmail).toLowerCase() && String(r.Password) === String(p.adminPassword)) {
+    if (String(r.Email).toLowerCase() === String(p.adminEmail).toLowerCase() && await pwVerifyAdminCached(r, p.adminPassword)) {
       const status = String(r.Status || '').toLowerCase();
       if (status === 'inactive') return { ok: false, response: jsonResponse(false, 'This admin account is inactive.') };
       if (status === 'pending') return { ok: false, response: jsonResponse(false, 'This admin account is awaiting approval.') };
@@ -507,7 +559,7 @@ async function fbRequireAdmin(p) {
 async function fbGetStudents(p) {
   const auth = await fbRequireAdmin(p); if (!auth.ok) return auth.response;
   const rows = await fbGetAll('students');
-  const out = rows.map(function (r) { const c = Object.assign({}, r); delete c.Password; return c; });
+  const out = rows.map(function (r) { const c = Object.assign({}, r); delete c.Password; delete c.PasswordHash; delete c.PasswordSalt; delete c.PasswordAlgo; return c; });
   return jsonResponse(true, 'OK', { students: out });
 }
 

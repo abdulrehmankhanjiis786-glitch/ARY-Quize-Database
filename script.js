@@ -1348,7 +1348,7 @@ function openReportModal(r) {
     listEl.innerHTML = details.map((q, i) => {
       const statusCls = q.status === 'Correct' ? 'is-correct' : q.status === 'Incorrect' ? 'is-incorrect' : 'is-skipped';
       const statusIcon = q.status === 'Correct' ? '✓' : q.status === 'Incorrect' ? '✗' : '–';
-      const opts = [['A', q.optionA], ['B', q.optionB], ['C', q.optionC], ['D', q.optionD]];
+      const opts = [['A', q.optionA], ['B', q.optionB], ['C', q.optionC], ['D', q.optionD], ['E', q.optionE]].filter(o => o[1] !== undefined && o[1] !== null && String(o[1]).trim() !== '');
       return `
       <div class="report-question-item ${statusCls}">
         <div class="report-q-head">
@@ -1900,7 +1900,7 @@ function openQuestionEditor(quizName) {
 document.getElementById('newQuizBtn').addEventListener('click', () => openQuestionEditor(null));
 document.getElementById('questionEditorCancelBtn').addEventListener('click', () => closeModal('questionEditorModal'));
 
-function blankQeRow() { return { question: '', optionA: '', optionB: '', optionC: '', optionD: '', correctAnswer: 'A', explanation: '' }; }
+function blankQeRow() { return { question: '', optionA: '', optionB: '', optionC: '', optionD: '', optionE: '', correctAnswer: 'A', explanation: '' }; }
 
 function renderQeRows() {
   const container = document.getElementById('qeQuestionRows');
@@ -1914,11 +1914,12 @@ function renderQeRows() {
         <label>B <input type="text" placeholder="Option B" data-field="optionB" data-index="${i}" value="${escapeHtml(q.optionB)}"></label>
         <label>C <input type="text" placeholder="Option C" data-field="optionC" data-index="${i}" value="${escapeHtml(q.optionC)}"></label>
         <label>D <input type="text" placeholder="Option D" data-field="optionD" data-index="${i}" value="${escapeHtml(q.optionD)}"></label>
+        <label>E <input type="text" placeholder="Option E (optional)" data-field="optionE" data-index="${i}" value="${escapeHtml(q.optionE || '')}"></label>
       </div>
       <div class="qe-correct-row">
         <span>Correct answer:</span>
         <select data-field="correctAnswer" data-index="${i}">
-          ${['A', 'B', 'C', 'D'].map(l => `<option value="${l}" ${q.correctAnswer === l ? 'selected' : ''}>${l}</option>`).join('')}
+          ${['A', 'B', 'C', 'D', 'E'].map(l => `<option value="${l}" ${q.correctAnswer === l ? 'selected' : ''}>${l}</option>`).join('')}
         </select>
       </div>
       <textarea rows="2" class="qe-explanation" placeholder="Short explanation — why is this the correct answer? (optional, shown to students after they submit)" data-field="explanation" data-index="${i}">${escapeHtml(q.explanation || '')}</textarea>
@@ -1953,15 +1954,19 @@ document.getElementById('qeBulkImportBtn').addEventListener('click', () => {
   const parsed = [];
   lines.forEach(line => {
     const parts = line.split('|').map(s => s.trim());
-    if ((parts.length !== 6 && parts.length !== 7) || ['A', 'B', 'C', 'D'].indexOf(parts[5].toUpperCase()) === -1) { skipped++; return; }
-    parsed.push({
-      question: parts[0], optionA: parts[1], optionB: parts[2], optionC: parts[3], optionD: parts[4],
-      correctAnswer: parts[5].toUpperCase(), explanation: parts[6] || ''
-    });
+    const isLetter = v => v !== undefined && /^[A-Ea-e]$/.test(v);
+    let row = null;
+    if (parts.length >= 6 && isLetter(parts[5])) {            // Q | A | B | C | D | Correct | Explanation?
+      row = { question: parts[0], optionA: parts[1], optionB: parts[2], optionC: parts[3], optionD: parts[4], optionE: '', correctAnswer: parts[5].toUpperCase(), explanation: parts.slice(6).join(' | ') };
+    } else if (parts.length >= 7 && isLetter(parts[6])) {     // Q | A | B | C | D | E | Correct | Explanation?
+      row = { question: parts[0], optionA: parts[1], optionB: parts[2], optionC: parts[3], optionD: parts[4], optionE: parts[5], correctAnswer: parts[6].toUpperCase(), explanation: parts.slice(7).join(' | ') };
+    }
+    if (!row || !row.question || !row.optionA || !row.optionB || !row.optionC || !row.optionD || (row.correctAnswer === 'E' && !row.optionE)) { skipped++; return; }
+    parsed.push(row);
     added++;
   });
 
-  if (added === 0) { toast('No valid rows found. Check the format: 6 fields separated by |.', 'error'); return; }
+  if (added === 0) { toast('No valid rows found. Check the format: 6 fields (4 options) or 7 fields (5 options) separated by |.', 'error'); return; }
   // Replace a single still-empty starter row if present, otherwise append.
   if (qeRows.length === 1 && !qeRows[0].question) qeRows = parsed;
   else qeRows = qeRows.concat(parsed);
@@ -1979,7 +1984,11 @@ document.getElementById('questionEditorForm').addEventListener('submit', async (
   for (let i = 0; i < cleaned.length; i++) {
     const q = cleaned[i];
     if (!q.optionA.trim() || !q.optionB.trim() || !q.optionC.trim() || !q.optionD.trim()) {
-      toast(`Question ${i + 1} is missing an option.`, 'error');
+      toast(`Question ${i + 1} is missing an option (A–D are required, E is optional).`, 'error');
+      return;
+    }
+    if (q.correctAnswer === 'E' && !String(q.optionE || '').trim()) {
+      toast(`Question ${i + 1}: correct answer is E but Option E is empty.`, 'error');
       return;
     }
   }
