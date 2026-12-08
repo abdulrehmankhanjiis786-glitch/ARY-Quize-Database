@@ -109,3 +109,17 @@ thead th{ background:#F1F5FB; color:var(--color-navy); } tbody tr:hover{ backgro
 .fx-cel-sem{ font-family:var(--font-display); font-size:2.6rem; font-weight:800; margin:8px 0; background:linear-gradient(90deg,#93C5FD,#fff,#67E8F9); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; }
 .fx-cel-note{ color:var(--color-text-faint); font-size:.86rem; } .fx-cel-actions{ display:flex; gap:12px; justify-content:center; margin-top:18px; } .fx-cel-hint{ font-size:.78rem; color:#93C5FD; margin-top:12px; }
 @media (prefers-reduced-motion:reduce){ .fx-spark-layer i,.fx-cel-card{ animation:none; } }
+
+/* ---------- Semester switcher / read-only banner / Semesters section ---------- */
+.sem-switch{ display:flex; align-items:center; gap:6px; background:var(--color-surface); border:1px solid var(--color-border-strong); border-radius:999px; padding:3px 6px 3px 12px; margin-right:10px; max-width:52vw; }
+.sem-switch select{ border:0; background:transparent; font-weight:600; font-size:.85rem; color:var(--color-ink); padding:6px 4px; max-width:100%; cursor:pointer; outline:none; }
+.sem-switch.is-previous{ border-color:#D97706; background:#FFFBEB; }
+.sem-banner{ display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; background:#FFFBEB; border:1px solid #F59E0B; color:#78350F; border-radius:var(--radius-md); padding:10px 14px; margin-bottom:16px; font-size:.9rem; }
+.sem-picker{ max-width:340px; margin:12px 0 18px; }
+.sem-card .sem-stats{ display:flex; gap:22px; flex-wrap:wrap; margin:6px 0 14px; }
+.sem-card .sem-stats b{ display:block; font-size:1.25rem; color:var(--color-ink); }
+.sem-card .sem-stats small{ color:var(--color-text-muted); }
+.sem-card .sem-actions{ display:flex; gap:8px; flex-wrap:wrap; }
+.sem-card.is-current{ border-color:var(--color-primary); }
+.sem-readonly-note{ margin-top:6px; padding:9px 12px; border-radius:10px; background:#FFFBEB; color:#78350F; font-size:.85rem; font-weight:600; text-align:center; }
+@media (max-width:640px){ .sem-switch{ max-width:46vw; margin-right:6px; } .sem-switch-ico{ display:none; } }

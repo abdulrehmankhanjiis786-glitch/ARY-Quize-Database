@@ -136,6 +136,7 @@ async function fbRegisterStudent(p) {
     Email: p.email,
     ...(await pwMakeFields(p.password)),
     Class: p['class'] || '',
+    Semester: (typeof semClassLabel === 'function' ? semClassLabel(p['class']) : ''),
     Photo: p.photo || '',
     Status: STUDENT_STATUS.PENDING,
     RegistrationDate: fbFormatDate(new Date())

@@ -383,11 +383,13 @@ async function navigate(name) {
       'student-history': 'studentSectionHistory', 'student-leaderboard': 'studentSectionLeaderboard',
       'student-notifications': 'studentSectionNotifications', 'student-certificates': 'studentSectionCertificates',
       'student-gallery': 'studentSectionGallery', 'student-faqs': 'studentSectionFaqs',
-      'student-profile': 'studentSectionProfile', 'student-contact': 'studentSectionContact', 'student-growth': 'studentSectionGrowth'
+      'student-profile': 'studentSectionProfile', 'student-contact': 'studentSectionContact', 'student-growth': 'studentSectionGrowth',
+      'student-semesters': 'studentSectionSemesters'
     };
     document.getElementById(map[name]).classList.remove('hidden');
     if (name === 'student-dashboard') loadStudentDashboard();
     if (name === 'student-growth') loadStudentGrowth();
+    if (name === 'student-semesters') loadStudentSemesters();
     if (name === 'student-quizzes') loadStudentQuizzes();
     if (name === 'student-results') loadStudentResults();
     if (name === 'student-history') loadStudentHistory();
@@ -965,7 +967,7 @@ function renderStudentQuizGrid() {
         <span>⏱ ${q.durationMinutes} min</span>
         ${q.expiryDate ? `<span>📅 Expires ${escapeHtml(q.expiryDate)} ${escapeHtml(q.expiryTime || '')}</span>` : ''}
       </div>
-      <button class="btn btn-primary btn-block start-quiz-btn" data-quiz="${escapeHtml(q.quizName)}">Start Quiz</button>
+      ${(typeof semQuizActionHtml === 'function' && semQuizActionHtml(q)) || `<button class="btn btn-primary btn-block start-quiz-btn" data-quiz="${escapeHtml(q.quizName)}">Start Quiz</button>`}
     </div>
   `).join('');
 
@@ -1682,7 +1684,8 @@ document.getElementById('studentEditForm').addEventListener('submit', async (e) 
   const res = await apiCall(API_ACTIONS.updateStudentProfile, {
     studentId: document.getElementById('studentEditId').value,
     name: document.getElementById('studentEditName').value.trim(),
-    class: semester ? ('BSN - Semester ' + semester) : ''
+    class: semester ? ('BSN - Semester ' + semester) : '',
+    ...adminAuthParams()
   });
   setBtnLoading(btn, false);
   if (res.success) { toast('Student updated.', 'success'); closeModal('studentEditModal'); loadAdminStudents(); }

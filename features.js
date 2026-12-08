@@ -105,7 +105,7 @@
       '<p class="field-hint">Old quizzes and results always stay available after you move up.</p></div>' +
       '<div class="chart-card"><div class="chart-head"><h4>Request next semester</h4></div>' +
       (d.hasPending ? '<p class="fx-pending">⏳ Your request is waiting for admin approval.</p>' :
-        '<label class="field"><span>Move to</span><select id="fxToSem">' + semOptions(nextSem(d.semester)) + '</select></label>' +
+        '<label class="field"><span>Move to</span><select id="fxToSem">' + (d.semester ? '<option>' + nextSem(d.semester) + '</option>' : semOptions(nextSem(d.semester))) + '</select></label>' +
         '<label class="field"><span>Note (optional)</span><input id="fxSemNote" maxlength="120" placeholder="Anything the admin should know"></label>' +
         '<button class="btn btn-primary" id="fxSemBtn">Request Next Semester</button>') + '</div></div>' +
       '<div class="panel"><div class="panel-head"><h3>My requests</h3></div>' + (reqRows ? '<div class="table-wrap"><table><thead><tr><th>Change</th><th>Date</th><th>Status</th><th>Admin note</th></tr></thead><tbody>' + reqRows + '</tbody></table></div>' : '<div class="empty-state"><p>No requests yet.</p></div>') + '</div>';

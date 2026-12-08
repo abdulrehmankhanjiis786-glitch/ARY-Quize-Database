@@ -72,7 +72,7 @@ async function fbFxSemesterInfo(p) {
   var reqs = (await fbGetAll('semesterRequests')).filter(function (r) { return r.StudentID === p.studentId; });
   reqs.sort(function (a, b) { return fxStamp({ Date: b.RequestedDate, Time: b.RequestedTime }) - fxStamp({ Date: a.RequestedDate, Time: a.RequestedTime }); });
   var celebration = reqs.filter(function (r) { return r.Status === 'Approved' && r.Celebrated !== true; })[0] || null;
-  return jsonResponse(true, 'OK', { semester: st.Semester || '', className: st.Class || '', studentName: st.Name, requests: reqs,
+  return jsonResponse(true, 'OK', { semester: semEffectiveLabel(st), className: st.Class || '', studentName: st.Name, requests: reqs,
     hasPending: reqs.some(function (r) { return r.Status === 'Pending'; }), celebration: celebration });
 }
 async function fbFxRequestSemester(p) {
@@ -80,12 +80,16 @@ async function fbFxRequestSemester(p) {
   var st = (await db.ref('students/' + p.studentId).once('value')).val();
   if (!st) return jsonResponse(false, 'Student not found.');
   if (st.Status !== 'Approved') return jsonResponse(false, 'Your account must be approved first.');
-  if (fxNorm(st.Semester) === fxNorm(p.toSemester)) return jsonResponse(false, 'You are already in ' + p.toSemester + '.');
+  var cur = semStudentCurrent(st), to = semNum(p.toSemester);
+  if (to === null) return jsonResponse(false, 'Please choose a valid semester (1 to ' + SEM_MAX + ').');
+  if (cur !== null && to === cur) return jsonResponse(false, 'You are already in ' + semLabel(cur) + '.');
+  if (cur !== null && cur >= SEM_MAX) return jsonResponse(false, 'You are already in the final semester.');
+  if (cur !== null && to !== cur + 1) return jsonResponse(false, 'You can only request your next semester (' + semLabel(cur + 1) + ').');
   var existing = (await fbGetAll('semesterRequests')).filter(function (r) { return r.StudentID === p.studentId && r.Status === 'Pending'; });
   if (existing.length) return jsonResponse(false, 'You already have a pending request.');
   var id = fbGenerateId('SEM'), now = new Date();
   await db.ref('semesterRequests/' + id).set({ RequestID: id, StudentID: p.studentId, StudentName: st.Name, Class: st.Class || '',
-    FromSemester: st.Semester || '', ToSemester: p.toSemester, Note: p.note || '', Status: 'Pending',
+    FromSemester: cur === null ? '' : semLabel(cur), ToSemester: semLabel(to), Note: p.note || '', Status: 'Pending',
     RequestedDate: fbFormatDate(now), RequestedTime: fbFormatTime(now), Celebrated: false });
   return jsonResponse(true, 'Request sent to the admin.', { requestId: id });
 }
@@ -102,13 +106,34 @@ async function fbFxDecideSemester(p) {
   var ref = db.ref('semesterRequests/' + p.requestId), req = (await ref.once('value')).val();
   if (!req) return jsonResponse(false, 'Request not found.');
   if (req.Status !== 'Pending') return jsonResponse(false, 'This request was already ' + req.Status.toLowerCase() + '.');
-  var now = new Date();
-  await ref.update({ Status: p.decision, AdminNote: p.note || '', DecidedDate: fbFormatDate(now), DecidedTime: fbFormatTime(now), Celebrated: false });
-  if (p.decision === 'Approved') await db.ref('students/' + req.StudentID).update({ Semester: req.ToSemester });
+  var st = (await db.ref('students/' + req.StudentID).once('value')).val();
+  if (!st) return jsonResponse(false, 'Student not found.');
+  var to = semNum(req.ToSemester), cur = semStudentCurrent(st);
+  if (p.decision === 'Approved') {
+    if (to === null) return jsonResponse(false, 'This request has an invalid target semester.');
+    if (cur !== null && to !== cur + 1) return jsonResponse(false, 'This request is out of date: the student is now in ' + semLabel(cur) + '. Reject it and ask them to send a new one.');
+  }
+  // Claim the decision atomically so two admins (or a double click) can never apply it twice.
+  var claim = await ref.child('Status').transaction(function (v) { return v === 'Pending' ? p.decision : undefined; });
+  if (!claim.committed) return jsonResponse(false, 'This request was already decided.');
+  var now = new Date(), up = {};
+  up['semesterRequests/' + p.requestId + '/AdminNote'] = p.note || '';
+  up['semesterRequests/' + p.requestId + '/DecidedDate'] = fbFormatDate(now);
+  up['semesterRequests/' + p.requestId + '/DecidedTime'] = fbFormatTime(now);
+  up['semesterRequests/' + p.requestId + '/DecidedBy'] = auth.admin.Email || '';
+  up['semesterRequests/' + p.requestId + '/Celebrated'] = false;
+  try {
+    if (p.decision === 'Approved') {
+      // One atomic write: new semester + class label + history + stamping of the old semester's untagged results.
+      var promo = await semPromotionUpdates(req.StudentID, st, to, { id: p.requestId, requestId: p.requestId, by: auth.admin.Email || '', source: 'Request' });
+      Object.assign(up, promo);
+    }
+    await db.ref().update(up);
+  } catch (e) { await ref.child('Status').set('Pending'); throw e; }
   var nid = fbGenerateId('NTF');
   await db.ref('notifications/' + nid).set({ NotificationID: nid, TargetType: 'Student', TargetValue: req.StudentID, Status: 'Active',
     Title: p.decision === 'Approved' ? 'Semester upgrade approved \uD83C\uDF89' : 'Semester request not approved',
-    Message: p.decision === 'Approved' ? 'Congratulations! You are now in ' + req.ToSemester + '. Your previous quizzes and results stay available.'
+    Message: p.decision === 'Approved' ? 'Congratulations! You are now in ' + semLabel(to) + '. Your previous semesters stay available to view under Semesters.'
       : 'Your request for ' + req.ToSemester + ' was not approved.' + (p.note ? ' Note: ' + p.note : ''),
     CreatedDate: fbFormatDate(now), CreatedTime: fbFormatTime(now) });
   return jsonResponse(true, 'Request ' + p.decision.toLowerCase() + '.');
@@ -121,7 +146,13 @@ async function fbFxMarkCelebrated(p) {
 async function fbFxSetStudentSemester(p) {
   var auth = await fbRequireAdmin(p); if (!auth.ok) return auth.response;
   var missing = validateRequired(p, ['studentId']); if (missing.length) return jsonResponse(false, 'Missing fields: ' + missing.join(', '));
-  await db.ref('students/' + p.studentId).update({ Semester: p.semester || '' });
+  var st = (await db.ref('students/' + p.studentId).once('value')).val();
+  if (!st) return jsonResponse(false, 'Student not found.');
+  if (isEmpty(p.semester)) { await db.ref('students/' + p.studentId).update({ Semester: '' }); return jsonResponse(true, 'Semester cleared.'); }
+  var to = semNum(p.semester); if (to === null) return jsonResponse(false, 'Please choose a valid semester.');
+  if (to === semStudentCurrent(st) && !isEmpty(st.Semester)) return jsonResponse(true, 'Semester unchanged.');
+  var up = await semPromotionUpdates(p.studentId, st, to, { by: auth.admin.Email || '', source: 'Admin assign' });
+  await db.ref().update(up);
   return jsonResponse(true, 'Semester updated.');
 }
 
@@ -131,8 +162,10 @@ async function fbFxMyConsistency(p) {
   var st = (await db.ref('students/' + p.studentId).once('value')).val();
   if (!st) return jsonResponse(false, 'Student not found.');
   st.StudentID = p.studentId;
+  var sv = semResolveView(st, p.semesterView); if (!sv.ok) return jsonResponse(false, sv.message);
+  if (sv.viewNum !== null) st.Semester = semLabel(sv.viewNum);
   var c = await fxStudentConsistency(st);
-  return jsonResponse(true, 'OK', Object.assign({ semester: st.Semester || '' }, c));
+  return jsonResponse(true, 'OK', Object.assign({ semester: st.Semester || '', semesterView: semMeta(sv) }, c));
 }
 async function fbFxAdminConsistency(p) {
   var auth = await fbRequireAdmin(p); if (!auth.ok) return auth.response;
@@ -143,8 +176,9 @@ async function fbFxAdminConsistency(p) {
   var results = await fbGetAll('results'), byStudent = {};
   results.forEach(function (r) { (byStudent[r.StudentID] = byStudent[r.StudentID] || {})[r.QuizName] = true; });
   var rows = students.map(function (s) {
-    var m = fxConsistencyForMonth(s, month, allSettings, byStudent[s.StudentID] || {});
-    return { studentId: s.StudentID, name: s.Name, className: s.Class || '', semester: s.Semester || '', eligible: m.eligible, attempted: m.attempted, pct: m.pct,
+    var cs = Object.assign({}, s), eff = semEffectiveLabel(s); if (eff) cs.Semester = eff;
+    var m = fxConsistencyForMonth(cs, month, allSettings, byStudent[s.StudentID] || {});
+    return { studentId: s.StudentID, name: s.Name, className: s.Class || '', semester: eff, eligible: m.eligible, attempted: m.attempted, pct: m.pct,
       qualifies: m.pct !== null && m.pct >= settings.threshold };
   });
   rows.sort(function (a, b) { return (b.pct === null ? -1 : b.pct) - (a.pct === null ? -1 : a.pct) || a.name.localeCompare(b.name); });
@@ -170,6 +204,8 @@ async function fbFxMistakes(p) {
   var missing = validateRequired(p, ['studentId']); if (missing.length) return jsonResponse(false, 'Missing fields: ' + missing.join(', '));
   var acc = await fxPqbAccess(p.studentId); if (!acc.ok) return acc.response;
   var results = (await fbGetAll('results')).filter(function (r) { return r.StudentID === p.studentId; }).sort(function (a, b) { return fxStamp(a) - fxStamp(b); });
+  var sf = await semFilterResults(results, acc.student, p.semesterView); if (!sf.ok) return jsonResponse(false, sf.message);
+  results = sf.rows;
   var mastered = (await db.ref('personalBank/' + p.studentId + '/mastered').once('value')).val() || {};
   var tests = Object.values((await db.ref('personalBank/' + p.studentId + '/tests').once('value')).val() || {}).sort(function (a, b) { return fxStamp({ Date: a.Date, Time: a.Time }) - fxStamp({ Date: b.Date, Time: b.Time }); });
   var map = {}, subj = {};
@@ -217,9 +253,18 @@ async function fbFxPeriodLeaderboard(p) {
   students.forEach(function (s) { sMap[s.StudentID] = s; });
   var viewer = p.studentId ? sMap[p.studentId] : null, from = fxPeriodRange(period);
   var rows = (await fbGetAll('results')).filter(function (r) { return !from || (r.Date >= from); });
-  if (period === 'semester') {
-    if (!viewer || isEmpty(viewer.Semester)) return jsonResponse(true, 'OK', { period: period, rows: [], you: null, note: 'No semester assigned to you yet.' });
-    rows = rows.filter(function (r) { var s = sMap[r.StudentID]; return s && fxNorm(s.Semester) === fxNorm(viewer.Semester); });
+  var lbMeta = null;
+  if (viewer && !p.adminView) {
+    viewer.StudentID = p.studentId;
+    var lv = semResolveView(viewer, p.semesterView); if (!lv.ok) return jsonResponse(false, lv.message);
+    if (period === 'semester' && lv.current === null) return jsonResponse(true, 'OK', { period: period, rows: [], you: null, note: 'No semester assigned to you yet.' });
+    lbMeta = semMeta(lv);
+    if (!lv.unfiltered) {
+      var lqs = await semGetQuizSettings();
+      rows = rows.filter(function (r) { var s = sMap[r.StudentID]; return s && semOfResult(r, lqs, s) === lv.viewNum; });
+    }
+  } else if (period === 'semester') {
+    return jsonResponse(true, 'OK', { period: period, rows: [], you: null, note: 'No semester assigned to you yet.' });
   }
   var g = {};
   rows.forEach(function (r) { var s = sMap[r.StudentID]; if (!s || s.Status !== 'Approved') return;
@@ -229,7 +274,7 @@ async function fbFxPeriodLeaderboard(p) {
   list.sort(function (a, b) { return b.avg - a.avg || b.marks - a.marks || b.quizzes - a.quizzes; });
   list.forEach(function (r, i) { r.rank = i + 1; });
   var you = p.studentId ? (list.filter(function (r) { return r.studentId === p.studentId; })[0] || null) : null;
-  return jsonResponse(true, 'OK', { period: period, from: from, rows: list.slice(0, 20), total: list.length, you: you, hideName: viewer ? viewer.HideName === true : false });
+  return jsonResponse(true, 'OK', { period: period, from: from, rows: list.slice(0, 20), total: list.length, you: you, hideName: viewer ? viewer.HideName === true : false, semesterView: lbMeta });
 }
 async function fbFxSetHideName(p) {
   if (isEmpty(p.studentId)) return jsonResponse(false, 'Missing studentId.');
