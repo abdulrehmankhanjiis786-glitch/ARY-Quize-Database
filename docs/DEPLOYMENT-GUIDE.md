@@ -4,7 +4,7 @@
 1. **MCQ options A–E** — every question has options A–D (required) + E (optional). Old 4-option quizzes work unchanged.
    Bulk import: `Question | A | B | C | D | Correct | Explanation` (4 options) or
    `Question | A | B | C | D | E | Correct | Explanation` (5 options).
-2. **Dark navy UI** — `theme-premium.css` (loaded after `style.css`): dark navy background, navy sidebar, blue accents, headings in normal text colour (no gold). Certificates and PDF reports stay white for printing.
+2. **Navy + white UI** — `theme-premium.css` (loaded after `style.css`): palette Navy #102B55, Primary #1D4ED8, Background #F5F8FC, Text #172B4D, Secondary #64748B, Border #E2E8F0. Navy sidebar, white cards, normal-colour headings. (An earlier dark variant is not used any more.)
    To go back to the old look, delete the one `<link ... theme-premium.css>` line in `index.html`.
 2b. **Charts from real data** — new `charts.js` (no libraries, no cost). Student dashboard: average gauge, score trend, subject-wise bars, answer breakdown, weak subjects. Admin dashboard: class average, attempts per day, score trend, score distribution, student status, most attempted quizzes, subject averages, top students. Data comes from your existing `results`, `students` and `quizzes` records. Charts need the Subject field on results (set when a quiz has a subject); otherwise they group under 'General'.
 3. **Password security** — passwords are no longer stored as plain text. New/changed passwords are saved as PBKDF2-SHA256 hash + salt.
@@ -62,3 +62,12 @@ New database nodes (additive only): `semesterRequests`, `settings/consistency`, 
 
 ### Still NOT built
 Emails (by your choice), server-side scoring + rules lockdown, Question of the Day, maintenance mode, certificate/QR upgrades, backup/restore screen, activity logs, tab-switch warnings.
+
+
+## v4 — Navy/white redesign, logo management, full analytics
+- **Logo** (Admin -> Branding): upload (instant site-wide preview), replace, **Remove logo**, and Save. The saved logo (stored in `branding/settings`, resized to 400px) now appears in the public header, both sidebars and login/registration headers. Removing it restores the built-in mark. The site name from Branding is also used in the sidebars.
+- **Analytics** (`charts.js`, no libraries): Admin dashboard has Period (7/30/90 days/All) + Daily/Weekly/Monthly + Subject filters and shows total/active students, attempts, average marks, completion rate, engagement, daily/weekly/monthly activity, weekly and monthly performance trends, activity heatmap, correct vs incorrect, score distribution, subject comparison, most attempted quizzes, difficult questions, weekly/monthly leaderboard stats and monthly consistency. Student dashboard has the same filters with score trend, weekly/monthly performance, accuracy donut, subject comparison + radial progress, weak areas and a personal activity heatmap. All charts have hover/tap tooltips, legends and responsive sizing; every number comes from your `results`, `students` and `quizzes` records (nothing is dummy data).
+- Notes: *completion rate* = (student, quiz) pairs attempted / (approved students x published quizzes). *Difficult questions* need at least 2 answers per question. Admin analytics download all results once per dashboard load, which is fine for a class-sized dataset.
+
+### Technology note (honest)
+This project is plain HTML/CSS/JavaScript on Firebase — it is not Next.js/React, so shadcn charts / Recharts / Tremor cannot be dropped in without rebuilding the whole site as a React app. The same chart types, styling and interactions were built natively instead. Existing features (auth, quizzes, semester approval, leaderboards, consistency, Personal Question Bank, email notifications and all database records) were not touched.

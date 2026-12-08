@@ -652,6 +652,18 @@ document.getElementById('adBarNextBtn').addEventListener('click', () => {
   renderAdBarSlide();
 });
 
+/* Shows the saved logo in every place the brand mark appears (public header, both sidebars,
+   login/registration headers). With no logo it restores the original built-in mark. */
+function applyLogoEverywhere(url) {
+  const pub = document.getElementById('publicBrandLogo'), mark = document.getElementById('publicBrandMark');
+  if (url) { pub.src = url; pub.classList.remove('hidden'); mark.classList.add('hidden'); }
+  else { pub.removeAttribute('src'); pub.classList.add('hidden'); mark.classList.remove('hidden'); }
+  document.querySelectorAll('.brand-mark').forEach(el => {
+    if (el.dataset.orig === undefined) el.dataset.orig = el.innerHTML;
+    el.innerHTML = url ? '<img src="' + url + '" alt="Logo" style="width:100%;height:100%;object-fit:contain;border-radius:inherit;background:#fff;padding:3px">' : el.dataset.orig;
+  });
+}
+
 async function applyBranding() {
   const res = await apiCall(API_ACTIONS.getBranding, {});
   if (!res.success) return;
@@ -660,12 +672,9 @@ async function applyBranding() {
     document.title = b.SiteName + ' — Assessment Platform';
     document.getElementById('publicBrandText').textContent = b.SiteName;
     document.getElementById('footerSiteName').textContent = b.SiteName;
+    document.querySelectorAll('.brand-text').forEach(el => { el.textContent = b.SiteName; });
   }
-  if (b.LogoUrl) {
-    document.getElementById('publicBrandLogo').src = b.LogoUrl;
-    document.getElementById('publicBrandLogo').classList.remove('hidden');
-    document.getElementById('publicBrandMark').classList.add('hidden');
-  }
+  applyLogoEverywhere(b.LogoUrl || '');
   if (b.FaviconUrl) document.getElementById('faviconLink').setAttribute('href', b.FaviconUrl);
   if (b.PrimaryColor) document.documentElement.style.setProperty('--color-primary', b.PrimaryColor);
   if (b.AccentColor) document.documentElement.style.setProperty('--color-gold', b.AccentColor);
@@ -2656,6 +2665,7 @@ document.getElementById('brandLogoInput').addEventListener('change', async (e) =
   try {
     brandLogoData = await resizeImageFile(file, 400, 0.85);
     document.getElementById('brandLogoPreview').src = brandLogoData;
+    applyLogoEverywhere(brandLogoData); // instant preview across the whole site; click Save to keep it permanently
   } catch (err) { toast('Could not read that image.', 'error'); }
 });
 document.getElementById('brandFaviconInput').addEventListener('change', async (e) => {
@@ -2675,7 +2685,7 @@ async function loadAdminBranding() {
   brandFaviconData = b.FaviconUrl || '';
   document.getElementById('brandSiteName').value = b.SiteName || '';
   document.getElementById('brandTagline').value = b.Tagline || '';
-  document.getElementById('brandLogoPreview').src = b.LogoUrl || '';
+  if (b.LogoUrl) document.getElementById('brandLogoPreview').src = b.LogoUrl; else document.getElementById('brandLogoPreview').removeAttribute('src');
   document.getElementById('brandFaviconPreview').src = b.FaviconUrl || '';
   document.getElementById('brandPrimaryColor').value = b.PrimaryColor || '';
   document.getElementById('brandAccentColor').value = b.AccentColor || '';
@@ -2706,8 +2716,17 @@ document.getElementById('brandingForm').addEventListener('submit', async (e) => 
     ...adminAuthParams()
   });
   setBtnLoading(btn, false);
-  if (res.success) toast('Branding updated.', 'success');
+  if (res.success) { toast('Branding updated.', 'success'); applyBranding(); }
   else toast(res.message || 'Save failed.', 'error');
+});
+
+document.getElementById('brandLogoRemove').addEventListener('click', async () => {
+  if (!brandLogoData && !document.getElementById('brandLogoPreview').getAttribute('src')) { toast('There is no custom logo to remove.', 'warning'); return; }
+  brandLogoData = '';
+  document.getElementById('brandLogoPreview').removeAttribute('src');
+  document.getElementById('brandLogoInput').value = '';
+  const res = await apiCall(API_ACTIONS.updateBranding, { logoUrl: '', ...adminAuthParams() });
+  if (res.success) { applyLogoEverywhere(''); toast('Custom logo removed.', 'success'); } else toast(res.message || 'Could not remove the logo.', 'error');
 });
 
 /* ============================================================================
