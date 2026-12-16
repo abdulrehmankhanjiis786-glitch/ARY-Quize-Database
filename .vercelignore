@@ -3,3 +3,4 @@ docs
 tools
 *.gs
 *.md
+tests

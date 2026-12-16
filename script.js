@@ -124,8 +124,19 @@ const API_ACTIONS = {
    Uses text/plain to avoid a CORS preflight against Apps Script, which only
    reads e.postData.contents as JSON regardless of the declared content type.
 ---------------------------------------------------------------------------- */
+/* Semester view: students browse ONE semester at a time. 'current' (the default, reset on every login/reload)
+   or a previous semester number. The choice is sent with every student data request and the SERVER filters
+   and authorises it — switching never changes the student's real enrolment. */
+var SemView = { value: 'current', studentId: null };
+const SEM_VIEW_ACTIONS = new Set(['getQuizzes', 'getStudentResults', 'getStudentDashboard', 'fxMistakes', 'fxMyConsistency', 'fxPeriodLeaderboard']);
+function semViewValue() {
+  const s = Session.getStudent(); if (!s) return 'current';
+  if (SemView.studentId !== s.studentId) { SemView.studentId = s.studentId; SemView.value = 'current'; }
+  return SemView.value;
+}
 async function apiCall(action, params = {}) {
   try {
+    if (SEM_VIEW_ACTIONS.has(action) && params && params.studentId && params.semester === undefined) params = Object.assign({}, params, { semester: semViewValue() });
     const handler = FIREBASE_ACTIONS[action];
     if (!handler) {
       return { success: false, message: 'This feature ("' + action + '") has not been migrated to Firebase yet.', data: {} };
@@ -383,13 +394,13 @@ async function navigate(name) {
       'student-history': 'studentSectionHistory', 'student-leaderboard': 'studentSectionLeaderboard',
       'student-notifications': 'studentSectionNotifications', 'student-certificates': 'studentSectionCertificates',
       'student-gallery': 'studentSectionGallery', 'student-faqs': 'studentSectionFaqs',
-      'student-profile': 'studentSectionProfile', 'student-contact': 'studentSectionContact', 'student-growth': 'studentSectionGrowth',
-      'student-semesters': 'studentSectionSemesters'
+      'student-profile': 'studentSectionProfile', 'student-contact': 'studentSectionContact', 'student-growth': 'studentSectionGrowth', 'student-semester': 'studentSectionSemester'
     };
     document.getElementById(map[name]).classList.remove('hidden');
     if (name === 'student-dashboard') loadStudentDashboard();
     if (name === 'student-growth') loadStudentGrowth();
-    if (name === 'student-semesters') loadStudentSemesters();
+    if (name === 'student-semester') loadStudentSemester();
+    window.__lastStudentNav = name;
     if (name === 'student-quizzes') loadStudentQuizzes();
     if (name === 'student-results') loadStudentResults();
     if (name === 'student-history') loadStudentHistory();
@@ -937,7 +948,7 @@ let studentQuizzesCache = [];
 async function loadStudentQuizzes() {
   const grid = document.getElementById('studentQuizGrid');
   grid.innerHTML = `<div class="empty-state">Loading quizzes…</div>`;
-  const res = await apiCall(API_ACTIONS.getQuizzes, {});
+  const res = await apiCall(API_ACTIONS.getQuizzes, { studentId: Session.getStudent().studentId });
   if (!res.success) { grid.innerHTML = `<div class="empty-state">${escapeHtml(res.message)}</div>`; return; }
   studentQuizzesCache = res.data.quizzes || [];
 
@@ -967,7 +978,7 @@ function renderStudentQuizGrid() {
         <span>⏱ ${q.durationMinutes} min</span>
         ${q.expiryDate ? `<span>📅 Expires ${escapeHtml(q.expiryDate)} ${escapeHtml(q.expiryTime || '')}</span>` : ''}
       </div>
-      ${(typeof semQuizActionHtml === 'function' && semQuizActionHtml(q)) || `<button class="btn btn-primary btn-block start-quiz-btn" data-quiz="${escapeHtml(q.quizName)}">Start Quiz</button>`}
+      ${q.readOnly ? `<button class="btn btn-outline btn-block" disabled title="Previous semester — read-only">📖 Previous semester · view only</button>` : `<button class="btn btn-primary btn-block start-quiz-btn" data-quiz="${escapeHtml(q.quizName)}">Start Quiz</button>`}
     </div>
   `).join('');
 
@@ -1470,7 +1481,7 @@ document.getElementById('studentProfileForm').addEventListener('submit', async (
   setBtnLoading(btn, false);
   const msg = document.getElementById('profileFormMsg');
   if (res.success) {
-    Session.setStudent({ ...s, name: payload.name, className: payload.class, photo: payload.photo });
+    Session.setStudent({ ...s, name: payload.name, photo: payload.photo });
     applyStudentSessionToUI();
     msg.textContent = 'Profile updated.';
     msg.classList.remove('hidden');
@@ -2916,7 +2927,7 @@ async function populateLeaderboardQuizSelect(selectId, quizzes) {
 }
 
 async function loadStudentLeaderboard() {
-  const res = await apiCall(API_ACTIONS.getQuizzes, {});
+  const res = await apiCall(API_ACTIONS.getQuizzes, { studentId: Session.getStudent().studentId });
   const quizzes = res.success ? (res.data.quizzes || []) : [];
   const sel = document.getElementById('studentLeaderboardQuizSelect');
   if (quizzes.length === 0) { document.getElementById('studentLeaderboardList').innerHTML = `<div class="empty-state"><h4>No published quizzes yet</h4></div>`; sel.innerHTML = ''; return; }

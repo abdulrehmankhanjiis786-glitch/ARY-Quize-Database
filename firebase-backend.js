@@ -312,7 +312,7 @@ async function fbUpdateStudentProfile(p) {
 
   const updates = {};
   if (!isEmpty(p.name)) updates.Name = p.name;
-  if (!isEmpty(p['class'])) updates.Class = p['class'];
+  // Class (which carries the enrolled semester) can only be changed by an admin / an approved semester request.
   if (!isEmpty(p.photo)) updates.Photo = p.photo;
   if (!isEmpty(p.password)) Object.assign(updates, await pwMakeFields(p.password));
   await ref.update(updates);
@@ -337,12 +337,18 @@ function fbIsQuizExpired(settingsRow) {
 }
 
 async function fbGetQuizzes(p) {
+  p = p || {};
+  // Student calls are semester-scoped on the server: default = current semester; previous semesters are read-only.
+  let view = null;
+  if (!isEmpty(p.studentId)) { view = await fxResolveView(p); if (!view.ok) return view.response; }
   const snap = await db.ref('quizSettings').once('value');
   const all = snap.val() || {};
   const out = [];
   for (const quizName in all) {
     const settings = all[quizName];
-    if (fbGetEffectiveReviewStatus(settings) !== 'Published' || fbIsQuizExpired(settings)) continue;
+    if (fbGetEffectiveReviewStatus(settings) !== 'Published') continue;
+    if ((!view || view.isCurrent) && fbIsQuizExpired(settings)) continue;          // old (archived) semester quizzes stay listed even after expiry
+    if (view && !fxInView(fxSemNum(settings.Semester), view)) continue;
     const qSnap = await db.ref('quizzes/' + quizName + '/questions').once('value');
     const questions = qSnap.val() || [];
     out.push({
@@ -354,10 +360,11 @@ async function fbGetQuizzes(p) {
       allowMultipleAttempts: settings.AllowMultipleAttempts === true || String(settings.AllowMultipleAttempts).toUpperCase() === 'TRUE',
       expiryDate: settings.ExpiryDate || '',
       expiryTime: settings.ExpiryTime || '',
-      questionCount: questions.length
+      questionCount: questions.length,
+      readOnly: !!(view && !view.isCurrent)
     });
   }
-  return jsonResponse(true, 'OK', { quizzes: out });
+  return jsonResponse(true, 'OK', { quizzes: out, semester: view ? view.num : null, readOnly: !!(view && !view.isCurrent) });
 }
 
 async function fbStudentHasAttempted(studentId, quizName) {
@@ -378,6 +385,10 @@ async function fbGetQuizQuestions(p) {
   if (!isEmpty(p.studentId)) {
     const studentSnap = await db.ref('students/' + p.studentId).once('value');
     const studentRow = studentSnap.val();
+    const stuSemNow = fxStudentSem(studentRow), quizSemNow = fxSemNum(settings.Semester);
+    if (studentRow && stuSemNow !== null && quizSemNow !== null && quizSemNow !== stuSemNow) {
+      return jsonResponse(false, 'This quiz belongs to Semester ' + quizSemNow + ' and is read-only. You are enrolled in Semester ' + stuSemNow + '.');
+    }
     if (studentRow && isEmpty(studentRow.Photo)) {
       return jsonResponse(false, 'Please upload your profile picture before attempting a quiz.');
     }
@@ -429,6 +440,11 @@ async function fbSubmitQuiz(p) {
   const settingsSnap = await db.ref('quizSettings/' + p.quizName).once('value');
   const settings = settingsSnap.val();
   if (!settings) return jsonResponse(false, 'Quiz not found.');
+  {
+    const sRow = (await db.ref('students/' + p.studentId).once('value')).val();
+    const cs = fxStudentSem(sRow), qs = fxSemNum(settings.Semester);
+    if (sRow && cs !== null && qs !== null && qs !== cs) return jsonResponse(false, 'This quiz belongs to Semester ' + qs + ' and is read-only. You are enrolled in Semester ' + cs + '.');
+  }
 
   const allowMultiple = settings.AllowMultipleAttempts === true || String(settings.AllowMultipleAttempts).toUpperCase() === 'TRUE';
   if (!allowMultiple && await fbStudentHasAttempted(p.studentId, p.quizName)) return jsonResponse(false, 'You have already attempted this quiz.');
@@ -476,6 +492,7 @@ async function fbSubmitQuiz(p) {
   await db.ref('results/' + resultId).set({
     ResultID: resultId, StudentID: p.studentId, StudentName: studentName, StudentPhoto: studentRecord ? (studentRecord.Photo || '') : '',
     QuizName: p.quizName, Subject: settings.Subject || '',
+    Semester: String(fxSemNum(settings.Semester) !== null ? fxSemNum(settings.Semester) : (fxStudentSem(studentRecord) || '')),
     Score: correctCount, TotalQuestions: total, Percentage: percentage,
     CorrectAnswers: correctCount, WrongAnswers: wrongCount, SkippedAnswers: skippedCount,
     Date: fbFormatDate(now), Time: fbFormatTime(now),
@@ -493,17 +510,17 @@ async function fbSubmitQuiz(p) {
 async function fbGetStudentResults(p) {
   var missing = validateRequired(p, ['studentId']);
   if (missing.length) return jsonResponse(false, 'Missing fields: ' + missing.join(', '));
-  const rows = await fbGetAll('results');
-  const out = rows.filter(function (r) { return r.StudentID === p.studentId; });
-  return jsonResponse(true, 'OK', { results: out });
+  const view = await fxResolveView(p); if (!view.ok) return view.response;
+  const out = await fxResultsInView(p.studentId, view);
+  return jsonResponse(true, 'OK', { results: out, semester: view.num, readOnly: !view.isCurrent });
 }
 
 async function fbGetStudentDashboard(p) {
   var missing = validateRequired(p, ['studentId']);
   if (missing.length) return jsonResponse(false, 'Missing fields: ' + missing.join(', '));
 
-  const rows = await fbGetAll('results');
-  const mine = rows.filter(function (r) { return r.StudentID === p.studentId; });
+  const view = await fxResolveView(p); if (!view.ok) return view.response;
+  const mine = await fxResultsInView(p.studentId, view);
 
   let totalPercentage = 0, best = null;
   mine.forEach(function (r) {
@@ -511,11 +528,11 @@ async function fbGetStudentDashboard(p) {
     if (best === null || Number(r.Percentage) > Number(best.Percentage)) best = r;
   });
   const avgPercentage = mine.length > 0 ? Math.round((totalPercentage / mine.length) * 100) / 100 : 0;
-  const availableQuizzesResp = await fbGetQuizzes({});
+  const availableQuizzesResp = await fbGetQuizzes({ studentId: p.studentId, semester: p.semester });
 
   return jsonResponse(true, 'OK', {
     quizzesTaken: mine.length, averagePercentage: avgPercentage, bestResult: best,
-    availableQuizzes: availableQuizzesResp.data.quizzes.length, recentResults: mine.slice(-5).reverse()
+    availableQuizzes: availableQuizzesResp.data.quizzes.length, recentResults: mine.slice(-5).reverse(), semester: view.num, readOnly: !view.isCurrent
   });
 }
 

@@ -72,33 +72,23 @@ Emails (by your choice), server-side scoring + rules lockdown, Question of the D
 ### Technology note (honest)
 This project is plain HTML/CSS/JavaScript on Firebase — it is not Next.js/React, so shadcn charts / Recharts / Tremor cannot be dropped in without rebuilding the whole site as a React app. The same chart types, styling and interactions were built natively instead. Existing features (auth, quizzes, semester approval, leaderboards, consistency, Personal Question Bank, email notifications and all database records) were not touched.
 
----
+## v5 — Complete Semester Management (one system, no duplicates)
+**Single source of truth:** a student's enrolled semester is the number in `Class` ("BSN - Semester 4"); the `Semester` field is always written together with it (falls back to it if Class has no number). Quizzes already carry `Semester` ("3"). Nothing was duplicated: the v3 semester feature was merged into this one.
 
-## Semester Management System (v5)
+**Automatic upgrade:** Student -> *Semester* page -> "Request Semester N+1" (the server always requests exactly the NEXT semester). Admin -> Semesters & Consistency -> Approve. On approval the server updates Class + Semester, writes an upgrade log (`semesterLog/{studentId}`), sends a notification, and the student sees the celebration. The sidebar, chip, quiz list, dashboard, results, leaderboards and Question Bank all switch to the new semester automatically. Approving an outdated request is refused.
 
-Extends the existing semester feature (`semesterRequests`, `students/{id}/Semester`). No second system was added.
+**Semester switcher** (student *Semester* page): `Current Semester (Semester 4)` + previous semesters. Default is always Current (resets on every login/reload). Selecting a previous semester shows a read-only banner and filters the whole student site (dashboard + charts, Available Quizzes, Results/History, Leaderboard, Consistency, Question Bank). It never changes enrolment.
 
-**New files:** `firebase-semester.js` (backend rules + filtering) and `semester.js` (switcher, banner, Semesters page).
-**Edited files:** `firebase-features.js`, `firebase-backend.js`, `script.js`, `features.js`, `index.html`, `theme-premium.css`.
-Upload all of them together. Script order in `index.html` matters: `firebase-semester.js` after `firebase-features.js`, `semester.js` after `features.js`.
+**Rules enforced in the backend code (not just the UI):**
+- Students may only view semesters 1..current; anything else is refused.
+- Previous-semester quizzes are listed (including expired ones) but flagged read-only; starting or submitting one is refused; Question Bank practice cannot be saved while viewing a previous semester.
+- Each new result stores `Semester`; questions are tagged with their quiz's semester automatically whenever a quiz is created or edited. Old results are resolved from their quiz, then from the upgrade log.
+- Students can no longer change their own Class (and therefore semester) through Profile; only admin/approval can.
+- Nothing is ever deleted or overwritten; switching views changes no data (tested).
 
-### New / changed data (all additive, nothing is deleted or renamed)
-| Path | Meaning |
-|---|---|
-| `students/{id}/Semester` | Enrolled semester, e.g. `Semester 4`. Older students without it fall back to the number in `Class`. |
-| `students/{id}/SemesterHistory/{id}` | Audit trail of every move (from, to, date, admin, source). |
-| `results/{id}/Semester`, `SemesterLabel`, `StudentSemester` | Semester stored on every new attempt. |
-| `quizSettings/{quiz}/Semester` | Already existed. Quizzes without it show in the Current Semester only. |
+**One-time step after deploying (Admin):** Semesters & Consistency -> *Assign semester* tab -> **Tag existing questions & results**. Also: (1) make sure every quiz has its Semester set (quiz form / quiz settings) — untagged quizzes are treated as belonging to the student's CURRENT semester; (2) students whose Class has no "Semester N" need a semester assigned in the same tab.
 
-### What happens when an admin approves a request
-One atomic database write: new `Semester`, updated `Class` label, a history entry, and every older result of that student that had no semester tag is stamped with the semester being left. Nothing is removed. A request can only be decided once, and an out-of-date request (student already moved) is refused.
+**Tests** (in `tests/`, not deployed): `semester-flow.test.js` (Semester 3 -> request -> approve -> Semester 4, current vs previous, read-only, authorization, no data change), `consistency-regression.test.js`, `semester-ui.test.py` (full browser flow incl. celebration and dropdown). Run the .js tests with `node`.
 
-### Rules enforced in the Firebase layer (`firebase-semester.js`)
-Default view is Current Semester. A student can open their current or earlier semesters, never a later one. Previous semesters are view-only (no attempts, no practice saving). Only an admin can change a student's class/semester. Students can request only their next semester.
-
-### Before deploying
-1. Export a JSON backup of the Realtime Database (Firebase Console, Realtime Database, three dots, Export JSON).
-2. Make sure every published quiz has a semester (Admin, Quizzes). Untagged quizzes appear in the Current Semester only.
-
-### Known limit
-This site runs entirely in the browser against an open Realtime Database (no Firebase Auth yet), so these rules protect every page of the site but cannot stop someone who talks to the database directly. True server-side enforcement needs the Option B migration (Firebase Authentication + security rules).
+### Honest security note
+These checks live in the app's backend modules, which still run in the browser while Firebase rules are open (as you asked). A technically skilled person could still read the database directly. True enforcement needs the server layer + locked rules (the plan we discussed).

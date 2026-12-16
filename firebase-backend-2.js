@@ -70,6 +70,7 @@ async function fbUpdateQuizSettings(p) {
   });
   const err = await fbUpdateQuizSettingCell(p.quizName, updates);
   if (err) return err;
+  if (updates.Semester !== undefined) await fxTagQuestions(p.quizName);   // keep every question's Semester in step with its quiz
   return jsonResponse(true, 'Quiz settings updated.');
 }
 

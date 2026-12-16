@@ -6,13 +6,12 @@
    ========================================================================== */
 (function () {
   'use strict';
-  STUDENT_SECTIONS.push('student-growth'); ADMIN_SECTIONS.push('admin-growth');
-  STUDENT_TITLES['student-growth'] = 'My Growth'; ADMIN_TITLES['admin-growth'] = 'Semesters & Consistency';
+  STUDENT_SECTIONS.push('student-growth', 'student-semester'); ADMIN_SECTIONS.push('admin-growth');
+  STUDENT_TITLES['student-growth'] = 'My Growth'; STUDENT_TITLES['student-semester'] = 'Semester'; ADMIN_TITLES['admin-growth'] = 'Semesters & Consistency';
 
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return escapeHtml(s == null ? '' : s); };
   var semOptions = function (sel) { var o = ''; for (var i = 1; i <= 8; i++) o += '<option' + (('Semester ' + i) === sel ? ' selected' : '') + '>Semester ' + i + '</option>'; return o; };
-  var nextSem = function (cur) { var m = String(cur || '').match(/\d+/); return 'Semester ' + Math.min(8, (m ? Number(m[0]) : 0) + 1); };
   var badge = function (st) { return '<span class="badge badge-' + String(st).toLowerCase() + '">' + esc(st) + '</span>'; };
   var admin = function (extra) { return Object.assign({}, adminAuthParams(), extra || {}); };
 
@@ -75,16 +74,16 @@
       if (st.master) st.master.gain.value = st.muted ? 0 : 1; if ('speechSynthesis' in window) { if (st.muted) speechSynthesis.pause(); else speechSynthesis.resume(); } };
     $('fxSkip').onclick = function (e) { e.stopPropagation(); st.stopped = true; cancelAnimationFrame(st.raf); st.timers.forEach(clearTimeout);
       if ('speechSynthesis' in window) speechSynthesis.cancel(); try { st.ctx && st.ctx.close(); } catch (x) { } removeEventListener('resize', size); ov.remove(); cel = null;
-      if (requestId) apiCall('fxMarkCelebrated', { requestId: requestId }); };
+      if (requestId) apiCall('fxMarkCelebrated', { requestId: requestId }).then(function () { window.refreshSemesterChrome(true); }); };
   }
   window.fxCheckCelebration = async function () {
     var s = Session.getStudent(); if (!s) return;
     var r = await apiCall('fxSemesterInfo', { studentId: s.studentId });
-    if (r.success && r.data.celebration) celebrate(s.name, r.data.celebration.ToSemester, r.data.celebration.RequestID);
+    if (r.success) { applyInfo(r.data); if (r.data.celebration) celebrate(s.name, r.data.celebration.ToSemester, r.data.celebration.RequestID); }
   };
 
   /* ======================= STUDENT: MY GROWTH ======================= */
-  var tab = 'semester';
+  var tab = 'consistency';
   window.loadStudentGrowth = function () {
     var bar = $('growthTabs');
     if (!bar.dataset.bound) { bar.dataset.bound = '1'; bar.addEventListener('click', function (e) { var b = e.target.closest('button[data-tab]'); if (!b) return; tab = b.dataset.tab; render(); }); }
@@ -93,29 +92,60 @@
   function render() {
     document.querySelectorAll('#growthTabs button').forEach(function (b) { b.classList.toggle('is-active', b.dataset.tab === tab); });
     $('growthBody').innerHTML = '<div class="empty-state">Loading…</div>';
-    ({ semester: renderSemester, consistency: renderConsistency, pqb: renderPqb })[tab]();
+    ({ consistency: renderConsistency, pqb: renderPqb })[tab]();
   }
 
-  async function renderSemester() {
-    var s = Session.getStudent(), r = await apiCall('fxSemesterInfo', { studentId: s.studentId }), body = $('growthBody');
+  /* ---- Semester chrome: chip + read-only banner, kept in sync with the server ---- */
+  var semInfo = null;
+  function viewingNum() { var v = semViewValue(); return v === 'current' ? null : Number(v); }
+  function applyInfo(d) {
+    semInfo = d; var s = Session.getStudent();
+    if (s && d.className && s.className !== d.className) { s.className = d.className; Session.setStudent(s); applyStudentSessionToUI(); }   // enrolment changed by approval -> update everywhere
+    var top = document.querySelector('#studentApp .app-topbar'); if (!top) return;
+    if (!$('semChip')) { top.insertAdjacentHTML('beforeend', '<span class="sem-chip" id="semChip"></span>'); top.insertAdjacentHTML('afterend', '<div class="sem-banner hidden" id="semViewBanner"></div>'); }
+    var v = viewingNum(), chip = $('semChip'), banner = $('semViewBanner');
+    if (v !== null && (!d.authorized || d.authorized.indexOf(v) === -1 || v === d.currentNumber)) { SemView.value = 'current'; v = null; }   // never keep an unauthorised/stale view
+    chip.textContent = v === null ? (d.semester || 'Semester —') : 'Viewing Semester ' + v + ' · read-only'; chip.classList.toggle('is-archive', v !== null);
+    banner.classList.toggle('hidden', v === null);
+    if (v !== null) { banner.innerHTML = '📚 <b>Semester ' + v + '</b> is a read-only archive — you can review its quizzes, results and mistakes, but cannot attempt or change anything. <button class="btn btn-primary btn-sm" id="semBack">Return to ' + esc(d.semester) + ' (current)</button>';
+      $('semBack').onclick = function () { switchSemester('current'); }; }
+  }
+  window.refreshSemesterChrome = async function (force) {
+    var s = Session.getStudent(); if (!s) return;
+    if (!semInfo || force) { var r = await apiCall('fxSemesterInfo', { studentId: s.studentId }); if (r.success) applyInfo(r.data); } else applyInfo(semInfo);
+  };
+  function switchSemester(val) {
+    SemView.studentId = Session.getStudent().studentId; SemView.value = val;      // view only — enrolment is never touched
+    applyInfo(semInfo);
+    navigate(window.__lastStudentNav || 'student-semester');
+  }
+
+  /* ---- Semester section: enrolled semester, switcher, request ---- */
+  window.loadStudentSemester = async function () {
+    var s = Session.getStudent(), r = await apiCall('fxSemesterInfo', { studentId: s.studentId }), body = $('semBody');
     if (!r.success) { body.innerHTML = '<div class="empty-state">' + esc(r.message) + '</div>'; return; }
-    var d = r.data, reqRows = d.requests.map(function (q) {
+    var d = r.data; applyInfo(d);
+    var v = semViewValue(), prev = (d.authorized || []).filter(function (n) { return n !== d.currentNumber; });
+    var reqRows = d.requests.map(function (q) {
       return '<tr><td>' + esc(q.FromSemester || '—') + ' → <b>' + esc(q.ToSemester) + '</b></td><td>' + esc(q.RequestedDate) + '</td><td>' + badge(q.Status) + '</td><td>' + esc(q.AdminNote || '') + '</td></tr>'; }).join('');
-    body.innerHTML = '<div class="charts-grid"><div class="chart-card"><div class="chart-head"><h4>Current semester</h4></div><div class="fx-big">' + esc(d.semester || 'Not assigned yet') + '</div>' +
-      '<p class="field-hint">Old quizzes and results always stay available after you move up.</p></div>' +
-      '<div class="chart-card"><div class="chart-head"><h4>Request next semester</h4></div>' +
-      (d.hasPending ? '<p class="fx-pending">⏳ Your request is waiting for admin approval.</p>' :
-        '<label class="field"><span>Move to</span><select id="fxToSem">' + (d.semester ? '<option>' + nextSem(d.semester) + '</option>' : semOptions(nextSem(d.semester))) + '</select></label>' +
-        '<label class="field"><span>Note (optional)</span><input id="fxSemNote" maxlength="120" placeholder="Anything the admin should know"></label>' +
-        '<button class="btn btn-primary" id="fxSemBtn">Request Next Semester</button>') + '</div></div>' +
+    body.innerHTML = '<div class="charts-grid"><div class="chart-card"><div class="chart-head"><h4>Enrolled semester</h4><small>set only by admin approval</small></div><div class="fx-big">' + esc(d.semester || 'Not assigned yet') + '</div>' +
+      '<p class="field-hint">Browsing other semesters below never changes this.</p></div>' +
+      '<div class="chart-card"><div class="chart-head"><h4>Semester switcher</h4></div><label class="field"><span>Show quizzes, MCQs, results and reports from</span><select id="semSwitch"><option value="current"' + (v === 'current' ? ' selected' : '') + '>Current Semester' + (d.semester ? ' (' + esc(d.semester) + ')' : '') + '</option>' +
+      prev.map(function (n) { return '<option value="' + n + '"' + (String(v) === String(n) ? ' selected' : '') + '>Semester ' + n + ' (previous · read-only)</option>'; }).join('') + '</select></label>' +
+      '<p class="field-hint">' + (prev.length ? 'Applies across the whole student site: dashboard, quizzes, results, leaderboards and Question Bank.' : 'Previous semesters will appear here after you move up.') + '</p></div>' +
+      '<div class="chart-card"><div class="chart-head"><h4>Next semester</h4></div>' +
+      (d.nextNumber === null ? '<p class="field-hint">' + (d.currentNumber === null ? 'Your semester is not set yet — please ask the admin to assign it.' : 'You are in the final semester.') + '</p>' :
+        d.hasPending ? '<p class="fx-pending">⏳ Your request for Semester ' + d.nextNumber + ' is waiting for admin approval.</p>' :
+        '<p>Ready to move to <b>Semester ' + d.nextNumber + '</b>? The admin will review your request.</p><label class="field"><span>Note (optional)</span><input id="fxSemNote" maxlength="120" placeholder="Anything the admin should know"></label><button class="btn btn-primary" id="fxSemBtn">Request Semester ' + d.nextNumber + '</button>') + '</div></div>' +
       '<div class="panel"><div class="panel-head"><h3>My requests</h3></div>' + (reqRows ? '<div class="table-wrap"><table><thead><tr><th>Change</th><th>Date</th><th>Status</th><th>Admin note</th></tr></thead><tbody>' + reqRows + '</tbody></table></div>' : '<div class="empty-state"><p>No requests yet.</p></div>') + '</div>';
+    $('semSwitch').onchange = function () { var val = this.value; switchSemester(val); toast(val === 'current' ? 'Showing your current semester.' : 'Viewing Semester ' + val + ' (read-only).', 'success'); };
     var btn = $('fxSemBtn');
     if (btn) btn.onclick = async function () {
-      btn.disabled = true; var res = await apiCall('fxRequestSemester', { studentId: s.studentId, toSemester: $('fxToSem').value, note: $('fxSemNote').value.trim() });
-      toast(res.message, res.success ? 'success' : 'error'); renderSemester();
+      btn.disabled = true; var res = await apiCall('fxRequestSemester', { studentId: s.studentId, note: $('fxSemNote').value.trim() });
+      toast(res.message, res.success ? 'success' : 'error'); loadStudentSemester();
     };
     if (d.celebration) celebrate(s.name, d.celebration.ToSemester, d.celebration.RequestID);
-  }
+  };
 
   async function renderConsistency() {
     var s = Session.getStudent(), r = await apiCall('fxMyConsistency', { studentId: s.studentId }), body = $('growthBody');
@@ -139,14 +169,15 @@
         body.innerHTML = '<div class="panel fx-lock"><div class="fx-lock-ico">🔒</div><h3>Personal Question Bank is locked</h3><p>' + esc(r.message) + '</p>' +
           '<p>This month: <b>' + cur.attempted + '/' + cur.eligible + '</b> quizzes (' + (cur.pct === null ? '—' : cur.pct + '%') + '). Target: <b>' + c.settings.threshold + '%</b>.</p></div>'; return; }
       body.innerHTML = '<div class="empty-state">' + esc(r.message) + '</div>'; return; }
-    var d = r.data, m = d.mistakes;
+    var d = r.data, m = d.mistakes, ro = d.readOnly === true;
     var tests = d.tests.length ? chLine(d.tests.map(function (t) { return t.Date.slice(5); }), d.tests.map(function (t) { return t.Percentage; }), { color: CH.green }) : '<div class="empty-state"><p>Take a monthly improvement test to start tracking.</p></div>';
     body.innerHTML = '<div class="stat-grid"><div class="stat-card"><div class="stat-label">To review</div><div class="stat-value">' + m.length + '</div></div>' +
       '<div class="stat-card"><div class="stat-label">Mastered</div><div class="stat-value">' + d.masteredCount + '</div></div>' +
       '<div class="stat-card"><div class="stat-label">Weak topics</div><div class="stat-value" style="font-size:1.05rem">' + (d.weakSubjects.map(esc).join(', ') || '—') + '</div></div></div>' +
-      '<div class="fx-actions"><button class="btn btn-primary" id="pqbPractice" ' + (m.length ? '' : 'disabled') + '>Retry my mistakes</button>' +
-      '<button class="btn btn-outline" id="pqbWeak" ' + (m.some(function (x) { return x.weak; }) ? '' : 'disabled') + '>Practice weak topics</button>' +
-      '<button class="btn btn-outline" id="pqbTest" ' + (m.length ? '' : 'disabled') + '>Monthly improvement test</button></div>' +
+      (ro ? '<p class="fx-pending">📖 Viewing a previous semester — read-only. Switch back to your current semester to practise.</p>' : '') +
+      '<div class="fx-actions"><button class="btn btn-primary" id="pqbPractice" ' + (m.length && !ro ? '' : 'disabled') + '>Retry my mistakes</button>' +
+      '<button class="btn btn-outline" id="pqbWeak" ' + (m.some(function (x) { return x.weak; }) && !ro ? '' : 'disabled') + '>Practice weak topics</button>' +
+      '<button class="btn btn-outline" id="pqbTest" ' + (m.length && !ro ? '' : 'disabled') + '>Monthly improvement test</button></div>' +
       '<div id="pqbRunner"></div>' +
       '<div class="charts-grid">' + chCard('Improvement tracking', 'monthly test scores', tests) + '</div>' +
       '<div class="panel"><div class="panel-head"><h3>My saved mistakes</h3></div>' + (m.length ? m.slice(0, 60).map(function (q) {
@@ -225,8 +256,10 @@
   async function adminAssign() {
     var r = await apiCall('fxAdminConsistency', admin()), body = $('adminGrowthBody');
     if (!r.success) { body.innerHTML = '<div class="empty-state">' + esc(r.message) + '</div>'; return; }
-    body.innerHTML = '<div class="panel"><div class="panel-head"><h3>Assign semester to students</h3></div><p class="field-hint">Quizzes tagged with a semester are only counted for students in that semester.</p><div class="table-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Semester</th><th></th></tr></thead><tbody>' +
-      r.data.rows.map(function (x) { return '<tr><td>' + esc(x.name) + '</td><td>' + esc(x.className) + '</td><td><select data-s="' + esc(x.studentId) + '"><option value="">— none —</option>' + semOptions(x.semester) + '</select></td><td><button class="btn btn-outline btn-sm" data-save="' + esc(x.studentId) + '">Save</button></td></tr>'; }).join('') + '</tbody></table></div></div>';
+    body.innerHTML = '<div class="panel"><div class="panel-head"><h3>Tag existing data with semesters</h3></div><p class="field-hint">Adds the Semester to every question and to older results that do not have one yet. Safe to repeat; nothing is deleted or changed otherwise. New quizzes and results are tagged automatically.</p><button class="btn btn-outline" id="fxBackfill">Tag existing questions &amp; results</button></div>' +
+      '<div class="panel"><div class="panel-head"><h3>Assign semester to students</h3></div><p class="field-hint">Quizzes tagged with a semester are only counted for students in that semester.</p><div class="table-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Semester</th><th></th></tr></thead><tbody>' +
+      r.data.rows.map(function (x) { return '<tr><td>' + esc(x.name) + '</td><td>' + esc(x.className) + '</td><td><select data-s="' + esc(x.studentId) + '">' + semOptions(x.semester) + '</select></td><td><button class="btn btn-outline btn-sm" data-save="' + esc(x.studentId) + '">Save</button></td></tr>'; }).join('') + '</tbody></table></div></div>';
+    $('fxBackfill').onclick = async function () { this.disabled = true; var res = await apiCall('fxBackfillSemesters', admin()); toast(res.message, res.success ? 'success' : 'error'); this.disabled = false; };
     body.querySelectorAll('button[data-save]').forEach(function (b) { b.onclick = async function () {
       var id = b.dataset.save, sel = body.querySelector('select[data-s="' + id + '"]'); var res = await apiCall('fxSetStudentSemester', admin({ studentId: id, semester: sel.value })); toast(res.message, res.success ? 'success' : 'error'); }; });
   }
