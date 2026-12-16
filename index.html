@@ -488,6 +488,7 @@
       <a href="#" data-nav="student-results" data-icon="chart">Results</a>
       <a href="#" data-nav="student-history" data-icon="clock">Quiz History</a>
       <a href="#" data-nav="student-leaderboard" data-icon="trophy">Leaderboard</a>
+      <a href="#" data-nav="student-semester" data-icon="calendar">Semester</a>
       <a href="#" data-nav="student-growth" data-icon="chart">My Growth</a>
       <a href="#" data-nav="student-notifications" data-icon="bell">Notifications <span id="studentNotifDot" class="nav-dot hidden"></span></a>
       <a href="#" data-nav="student-certificates" data-icon="award">Certificates</a>
@@ -635,11 +636,18 @@
         <div id="studentLeaderboardList"></div>
       </section>
 
-      <!-- My Growth: semester, consistency, personal question bank -->
+      <!-- Semester: enrolled semester, semester switcher, next-semester request -->
+      <section id="studentSectionSemester" class="content-section hidden">
+        <h2>Semester</h2>
+        <p class="section-sub">Your enrolled semester, the semester switcher and your next-semester request.</p>
+        <div id="semBody"></div>
+      </section>
+
+      <!-- My Growth: consistency, personal question bank -->
       <section id="studentSectionGrowth" class="content-section hidden">
         <h2>My Growth</h2>
-        <p class="section-sub">Your semester, monthly consistency and Personal Question Bank.</p>
-        <div class="fx-tabs" id="growthTabs"><button class="is-active" data-tab="semester">Semester</button><button data-tab="consistency">Consistency</button><button data-tab="pqb">Question Bank</button></div>
+        <p class="section-sub">Your monthly consistency and Personal Question Bank (for the semester you are viewing).</p>
+        <div class="fx-tabs" id="growthTabs"><button class="is-active" data-tab="consistency">Consistency</button><button data-tab="pqb">Question Bank</button></div>
         <div id="growthBody"></div>
       </section>
 
@@ -1970,11 +1978,9 @@
 <script src="firebase-email.js"></script>
 <script src="firebase-content.js"></script>
 <script src="firebase-features.js"></script>
-<script src="firebase-semester.js"></script>
 
 <script src="charts.js"></script>
 <script src="script.js"></script>
 <script src="features.js"></script>
-<script src="semester.js"></script>
 </body>
 </html>
