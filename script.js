@@ -1695,8 +1695,7 @@ document.getElementById('studentEditForm').addEventListener('submit', async (e) 
   const res = await apiCall(API_ACTIONS.updateStudentProfile, {
     studentId: document.getElementById('studentEditId').value,
     name: document.getElementById('studentEditName').value.trim(),
-    class: semester ? ('BSN - Semester ' + semester) : '',
-    ...adminAuthParams()
+    class: semester ? ('BSN - Semester ' + semester) : ''
   });
   setBtnLoading(btn, false);
   if (res.success) { toast('Student updated.', 'success'); closeModal('studentEditModal'); loadAdminStudents(); }

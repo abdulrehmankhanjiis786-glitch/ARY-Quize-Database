@@ -314,7 +314,6 @@ async function fbFxPeriodLeaderboard(p) {
   students.forEach(function (s) { sMap[s.StudentID] = s; });
   var viewer = p.studentId ? sMap[p.studentId] : null, from = fxPeriodRange(period);
   var rows = (await fbGetAll('results')).filter(function (r) { return !from || (r.Date >= from); });
-  var lbMeta = null;
   if (p.studentId) {                                   // students only ever see the semester they are viewing (default: current)
     var view = await fxResolveView(p); if (!view.ok) return view.response;
     if (view.num === null) return jsonResponse(true, 'OK', { period: period, rows: [], you: null, note: 'No semester assigned to you yet.' });
@@ -329,7 +328,7 @@ async function fbFxPeriodLeaderboard(p) {
   list.sort(function (a, b) { return b.avg - a.avg || b.marks - a.marks || b.quizzes - a.quizzes; });
   list.forEach(function (r, i) { r.rank = i + 1; });
   var you = p.studentId ? (list.filter(function (r) { return r.studentId === p.studentId; })[0] || null) : null;
-  return jsonResponse(true, 'OK', { period: period, from: from, rows: list.slice(0, 20), total: list.length, you: you, hideName: viewer ? viewer.HideName === true : false, semesterView: lbMeta });
+  return jsonResponse(true, 'OK', { period: period, from: from, rows: list.slice(0, 20), total: list.length, you: you, hideName: viewer ? viewer.HideName === true : false });
 }
 async function fbFxSetHideName(p) {
   if (isEmpty(p.studentId)) return jsonResponse(false, 'Missing studentId.');

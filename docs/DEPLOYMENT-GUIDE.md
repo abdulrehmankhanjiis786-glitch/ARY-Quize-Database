@@ -72,6 +72,7 @@ Emails (by your choice), server-side scoring + rules lockdown, Question of the D
 ### Technology note (honest)
 This project is plain HTML/CSS/JavaScript on Firebase — it is not Next.js/React, so shadcn charts / Recharts / Tremor cannot be dropped in without rebuilding the whole site as a React app. The same chart types, styling and interactions were built natively instead. Existing features (auth, quizzes, semester approval, leaderboards, consistency, Personal Question Bank, email notifications and all database records) were not touched.
 
+
 ## v5 — Complete Semester Management (one system, no duplicates)
 **Single source of truth:** a student's enrolled semester is the number in `Class` ("BSN - Semester 4"); the `Semester` field is always written together with it (falls back to it if Class has no number). Quizzes already carry `Semester` ("3"). Nothing was duplicated: the v3 semester feature was merged into this one.
 
